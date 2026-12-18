@@ -18,10 +18,15 @@ public sealed class AboutWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
+        string version = typeof(AboutWindow).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion?.Split('+')[0] ?? "0.1.0";
+
         var panel = new StackPanel { Margin = new Thickness(18), Spacing = 10, Width = 340 };
         panel.Children.Add(new TextBlock
         {
-            Text = Strings.AppName,
+            Text = $"{Strings.AppName} {version}",
             FontSize = 18,
             FontWeight = FontWeight.SemiBold,
         });
