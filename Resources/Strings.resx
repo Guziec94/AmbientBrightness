@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="AppName" xml:space="preserve"><value>AmbientBrightness</value></data>
+  <data name="GitHubUrl" xml:space="preserve"><value>https://github.com/Guziec94</value></data>
+
+  <data name="Common_Save" xml:space="preserve"><value>Zapisz</value></data>
+  <data name="Common_Apply" xml:space="preserve"><value>Zastosuj</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Common_Yes" xml:space="preserve"><value>Tak</value></data>
+  <data name="Common_No" xml:space="preserve"><value>Nie</value></data>
+  <data name="Common_Default" xml:space="preserve"><value>Domyślny</value></data>
+  <data name="Common_DefaultFem" xml:space="preserve"><value>Domyślna</value></data>
+  <data name="Common_UnsavedChanges" xml:space="preserve"><value>Masz niezapisane zmiany. Zamknąć okno bez zapisywania?</value></data>
+
+  <data name="Tray_Auto" xml:space="preserve"><value>Automatycznie</value></data>
+  <data name="Tray_CameraBusyDetails" xml:space="preserve"><value>Kamera zajęta — szczegóły…</value></data>
+  <data name="Tray_ApplyNow" xml:space="preserve"><value>Ustaw jasność teraz</value></data>
+  <data name="Tray_Settings" xml:space="preserve"><value>Ustawienia…</value></data>
+  <data name="Tray_About" xml:space="preserve"><value>O programie…</value></data>
+  <data name="Tray_Exit" xml:space="preserve"><value>Zakończ</value></data>
+  <data name="Tray_Starting" xml:space="preserve"><value>Jasność: start…</value></data>
+  <data name="Tray_CameraBusyTip" xml:space="preserve"><value>Kamera zajęta — utrzymuję {0}%</value></data>
+  <data name="Tray_CameraUnavailable" xml:space="preserve"><value>Kamera niedostępna</value></data>
+  <data name="Tray_StatusTip" xml:space="preserve"><value>Światło: {0:F0}/255 → jasność {1}%</value></data>
+  <data name="Tray_CameraUnavailableTitle" xml:space="preserve"><value>AmbientBrightness — kamera niedostępna</value></data>
+  <data name="Tray_CameraUnavailableMessage" xml:space="preserve"><value>Kamera jest prawdopodobnie używana przez inną aplikację (np. Teams, Zoom) lub została odłączona.
+
+Aplikacja utrzymuje ostatnio ustawioną jasność monitora i wznowi regulację automatycznie, gdy kamera będzie znów dostępna.</value></data>
+  <data name="Tray_CameraMultiAppHint" xml:space="preserve"><value>
+
+Możesz spróbować włączyć opcję „Współdzielenie kamery wielu aplikacjom” w ustawieniach Windows (może to jednak ograniczyć wybór rozdzielczości). Otworzyć ustawienia kamery?</value></data>
+
+  <data name="Settings_Title" xml:space="preserve"><value>Jasność – ustawienia</value></data>
+  <data name="Settings_GroupAppearance" xml:space="preserve"><value>Wygląd i język</value></data>
+  <data name="Settings_GroupBrightness" xml:space="preserve"><value>Regulacja jasności</value></data>
+  <data name="Settings_AutoAdjust" xml:space="preserve"><value>Automatyczna regulacja</value></data>
+  <data name="Settings_StartWithSystem" xml:space="preserve"><value>Uruchamiaj z systemem</value></data>
+  <data name="Settings_Interval" xml:space="preserve"><value>Interwał pomiaru (s)</value></data>
+  <data name="Settings_Smoothing" xml:space="preserve"><value>Wygładzanie (EMA)</value></data>
+  <data name="Settings_Hysteresis" xml:space="preserve"><value>Histereza (%)</value></data>
+  <data name="Settings_Camera" xml:space="preserve"><value>Kamera</value></data>
+  <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
+  <data name="Settings_Theme" xml:space="preserve"><value>Motyw</value></data>
+  <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
+  <data name="Settings_ThemeLight" xml:space="preserve"><value>Jasny</value></data>
+  <data name="Settings_ThemeDark" xml:space="preserve"><value>Ciemny</value></data>
+  <data name="Settings_Language" xml:space="preserve"><value>Język</value></data>
+  <data name="Settings_CurveLabel" xml:space="preserve"><value>Krzywa (X: jasność kamery 0–255, Y: monitor %; LPM dodaj/zaznacz, PPM/Del usuń, strzałki ±1, Shift ±5):</value></data>
+  <data name="Settings_MeasureHeader" xml:space="preserve"><value>Test odczytu:</value></data>
+  <data name="Settings_Measure" xml:space="preserve"><value>Odczytaj</value></data>
+  <data name="Settings_Continuous" xml:space="preserve"><value>Ciągły odczyt jasności</value></data>
+  <data name="Settings_ReadingEmpty" xml:space="preserve"><value>Wynik: –</value></data>
+  <data name="Settings_ReadingMeasuring" xml:space="preserve"><value>Wynik: odczytuję…</value></data>
+  <data name="Settings_ReadingUnavailable" xml:space="preserve"><value>Wynik: kamera niedostępna</value></data>
+  <data name="Settings_ReadingValue" xml:space="preserve"><value>Wynik: {0:F0} / 255 → {1:F0}%</value></data>
+  <data name="Settings_Debug" xml:space="preserve"><value>Debug</value></data>
+  <data name="Settings_DebugNoData" xml:space="preserve"><value>Brak danych — wykonaj odczyt.</value></data>
+  <data name="Settings_NoCameras" xml:space="preserve"><value>Brak wykrytych kamer</value></data>
+  <data name="Settings_AboutTooltip" xml:space="preserve"><value>O programie</value></data>
+  <data name="Settings_CurveTooClose" xml:space="preserve"><value>Skrajne punkty krzywej są zbyt blisko siebie. Popraw krzywą.</value></data>
+
+  <data name="CameraSettings_Title" xml:space="preserve"><value>Ustawienia kamery</value></data>
+  <data name="CameraSettings_Resolution" xml:space="preserve"><value>Rozdzielczość</value></data>
+  <data name="CameraSettings_Fps" xml:space="preserve"><value>FPS</value></data>
+  <data name="CameraSettings_Exposure" xml:space="preserve"><value>Ekspozycja</value></data>
+  <data name="CameraSettings_LivePreview" xml:space="preserve"><value>Podgląd na żywo</value></data>
+  <data name="CameraSettings_Scanning" xml:space="preserve"><value>Skanuję rozdzielczości…</value></data>
+  <data name="CameraSettings_DetectedCount" xml:space="preserve"><value>Wykryto rozdzielczości: {0}</value></data>
+  <data name="CameraSettings_NoModes" xml:space="preserve"><value>Nie wykryto trybów (kamera zajęta?).</value></data>
+  <data name="CameraSettings_PreviewEmpty" xml:space="preserve"><value>Podgląd: –</value></data>
+  <data name="CameraSettings_PreviewOff" xml:space="preserve"><value>Podgląd: wyłączony</value></data>
+  <data name="CameraSettings_PreviewStarting" xml:space="preserve"><value>Podgląd: uruchamiam…</value></data>
+  <data name="CameraSettings_PreviewUnavailable" xml:space="preserve"><value>Podgląd: kamera niedostępna</value></data>
+  <data name="CameraSettings_PreviewError" xml:space="preserve"><value>Podgląd: błąd odczytu</value></data>
+  <data name="CameraSettings_PreviewInfo" xml:space="preserve"><value>Podgląd: {0}×{1}</value></data>
+  <data name="CameraSettings_PreviewInfoFps" xml:space="preserve"><value>Podgląd: {0}×{1}  |  {2:F1} fps</value></data>
+
+  <data name="About_Title" xml:space="preserve"><value>O programie – AmbientBrightness</value></data>
+  <data name="About_Description" xml:space="preserve"><value>Aplikacja w trayu (Windows / Linux), która mierzy jasność otoczenia kamerą i automatycznie reguluje jasność monitora według ustawionej krzywej.</value></data>
+
+  <data name="Monitor_All" xml:space="preserve"><value>Wszystkie monitory</value></data>
+  <data name="Monitor_Builtin" xml:space="preserve"><value>Ekran wbudowany</value></data>
+  <data name="Monitor_External" xml:space="preserve"><value>Monitor zewnętrzny</value></data>
+
+  <data name="Camera_FallbackName" xml:space="preserve"><value>Kamera {0}</value></data>
+  <data name="Camera_DebugModeOpen" xml:space="preserve"><value>otwarta</value></data>
+  <data name="Camera_DebugModeCold" xml:space="preserve"><value>zimny start</value></data>
+  <data name="Camera_DebugFormat" xml:space="preserve"><value>Kamera: #{0}  |  Tryb: {1}  |  Czas: {2:F0} ms
+Rozdzielczość: {3:F0}×{4:F0}  |  FPS: {5:F1}  |  FourCC: {6}
+AutoExp: {7:F2}  |  Exp: {8:F2}  |  Gain/ISO: {9:F2}
+Brightness: {10:F1}  |  Contrast: {11:F1}</value></data>
+</root>

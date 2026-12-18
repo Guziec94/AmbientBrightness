@@ -1,0 +1,110 @@
+using AmbientBrightness.Brightness;
+using AmbientBrightness.Camera;
+using AmbientBrightness.Configuration;
+using AmbientBrightness.Resources;
+
+int passed = 0;
+
+void Check(bool condition, string name)
+{
+    if (!condition) throw new Exception($"FAIL: {name}");
+    Console.WriteLine($"PASS: {name}");
+    passed++;
+}
+
+// ---------- BrightnessMapper ----------
+{
+    var s = new AppSettings { Curve = new List<CurvePoint>() };
+    var def = BrightnessMapper.GetEffectiveCurve(s);
+    Check(def.Count == 2 && def[0] == new CurvePoint(25, 10) && def[1] == new CurvePoint(140, 100),
+        "GetEffectiveCurve falls back to default 2-point curve");
+
+    var unsorted = new AppSettings
+    {
+        Curve = new List<CurvePoint> { new(300, 150), new(-10, -5), new(100, 50) }
+    };
+    var eff = BrightnessMapper.GetEffectiveCurve(unsorted);
+    Check(eff[0] == new CurvePoint(0, 0) && eff[1] == new CurvePoint(100, 50) && eff[2] == new CurvePoint(255, 100),
+        "GetEffectiveCurve sorts and clamps values");
+
+    Check(Math.Abs(BrightnessMapper.EvaluateCurve(Array.Empty<CurvePoint>(), 100) - 50) < 0.001,
+        "EvaluateCurve empty returns 50");
+    Check(Math.Abs(BrightnessMapper.EvaluateCurve(new[] { new CurvePoint(80, 33) }, 10) - 33) < 0.001,
+        "EvaluateCurve single point returns its brightness");
+    Check(Math.Abs(BrightnessMapper.EvaluateCurve(eff, 0) - 0) < 0.001 &&
+          Math.Abs(BrightnessMapper.EvaluateCurve(eff, 50) - 25) < 0.001 &&
+          Math.Abs(BrightnessMapper.EvaluateCurve(eff, 255) - 100) < 0.001,
+        "EvaluateCurve linear interpolation and endpoints");
+
+    var flatTails = new[] { new CurvePoint(50, 20), new CurvePoint(150, 80) };
+    Check(Math.Abs(BrightnessMapper.EvaluateCurve(flatTails, 0) - 20) < 0.001 &&
+          Math.Abs(BrightnessMapper.EvaluateCurve(flatTails, 255) - 80) < 0.001,
+        "EvaluateCurve clamps flat outside endpoints");
+
+    var vertical = new[] { new CurvePoint(100, 20), new CurvePoint(100, 80), new CurvePoint(200, 100) };
+    Check(Math.Abs(BrightnessMapper.EvaluateCurve(vertical, 100) - 20) < 0.001 &&
+          Math.Abs(BrightnessMapper.EvaluateCurve(vertical, 150) - 90) < 0.001,
+        "EvaluateCurve handles duplicate Luma step without NaN");
+}
+
+// ---------- LinuxV4l2Interop.ParseResolutions ----------
+{
+    const string v4l2Output = """
+        ioctl: VIDIOC_ENUM_FMT
+            Type: Video Capture
+            [0]: 'MJPG' (Motion-JPEG, compressed)
+                Size: Discrete 640x480
+                    Interval: Discrete 0.033s (30.000 fps)
+                    Interval: Discrete 0.067s (15.000 fps)
+                Size: Discrete 1280x720
+                    Interval: Discrete 0.033s (30.000 fps)
+            [1]: 'YUYV' (YUYV 4:2:2)
+                Size: Discrete 640x480
+                    Interval: Discrete 0.100s (10.000 fps)
+        """;
+
+    var parsed = LinuxV4l2Interop.ParseResolutions(v4l2Output);
+    Check(parsed.Count == 2, "ParseResolutions finds 2 unique resolutions");
+    Check(parsed[(640, 480)].SetEquals(new[] { 10, 15, 30 }), "ParseResolutions merges FPS across pixel formats");
+    Check(parsed[(1280, 720)].SetEquals(new[] { 30 }), "ParseResolutions parses 1280x720@30");
+}
+
+// ---------- LinuxV4l2Interop.ParseExposureRange ----------
+{
+    const string ctrls1 = """
+        exposure_auto 0x009a0901 (menu)   : min=0 max=3 default=3 value=3
+        exposure_absolute 0x009a0902 (int) : min=3 max=2047 step=1 default=250 value=250
+        """;
+    var r1 = LinuxV4l2Interop.ParseExposureRange(ctrls1);
+    Check(r1 == new CameraExposureRange(3, 2047), "ParseExposureRange parses exposure_absolute");
+
+    const string ctrls2 = "exposure_time_absolute 0x009a0902 (int) : min=1 max=5000 step=1 default=157 value=157";
+    var r2 = LinuxV4l2Interop.ParseExposureRange(ctrls2);
+    Check(r2 == new CameraExposureRange(1, 5000), "ParseExposureRange parses exposure_time_absolute");
+
+    Check(LinuxV4l2Interop.ParseExposureRange("brightness (int) : min=0 max=255") is null,
+        "ParseExposureRange returns null when missing");
+}
+
+// ---------- LinuxDdcBackend.ParseDisplays ----------
+{
+    Strings.SetLanguage("en");
+    const string ddcOutput = """
+        Display 1
+           I2C bus:          /dev/i2c-4
+           Monitor:          DEL:DELL U2723QE:ABC123
+
+        Display 2
+           I2C bus:          /dev/i2c-5
+           Monitor:          :
+        """;
+
+    var displays = LinuxDdcBackend.ParseDisplays(ddcOutput);
+    Check(displays.Count == 2, "ParseDisplays finds 2 displays");
+    Check(displays[0].Id == "ddcutil:1" && displays[0].DisplayName == "DELL U2723QE (#1)",
+        "ParseDisplays extracts model name");
+    Check(displays[1].Id == "ddcutil:2" && displays[1].DisplayName == "External monitor (#2)",
+        "ParseDisplays falls back to localized external monitor label");
+}
+
+Console.WriteLine($"\nALL {passed} CHECKS PASSED.");

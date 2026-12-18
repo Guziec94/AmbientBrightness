@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="AppName" xml:space="preserve"><value>AmbientBrightness</value></data>
+  <data name="GitHubUrl" xml:space="preserve"><value>https://github.com/Guziec94</value></data>
+
+  <data name="Common_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Common_Apply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Common_Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Common_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="Common_No" xml:space="preserve"><value>No</value></data>
+  <data name="Common_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="Common_DefaultFem" xml:space="preserve"><value>Default</value></data>
+  <data name="Common_UnsavedChanges" xml:space="preserve"><value>You have unsaved changes. Close window without saving?</value></data>
+
+  <data name="Tray_Auto" xml:space="preserve"><value>Automatic</value></data>
+  <data name="Tray_CameraBusyDetails" xml:space="preserve"><value>Camera busy — details…</value></data>
+  <data name="Tray_ApplyNow" xml:space="preserve"><value>Adjust brightness now</value></data>
+  <data name="Tray_Settings" xml:space="preserve"><value>Settings…</value></data>
+  <data name="Tray_About" xml:space="preserve"><value>About…</value></data>
+  <data name="Tray_Exit" xml:space="preserve"><value>Exit</value></data>
+  <data name="Tray_Starting" xml:space="preserve"><value>Brightness: starting…</value></data>
+  <data name="Tray_CameraBusyTip" xml:space="preserve"><value>Camera busy — holding {0}%</value></data>
+  <data name="Tray_CameraUnavailable" xml:space="preserve"><value>Camera unavailable</value></data>
+  <data name="Tray_StatusTip" xml:space="preserve"><value>Light: {0:F0}/255 → brightness {1}%</value></data>
+  <data name="Tray_CameraUnavailableTitle" xml:space="preserve"><value>AmbientBrightness — camera unavailable</value></data>
+  <data name="Tray_CameraUnavailableMessage" xml:space="preserve"><value>The camera is likely being used by another app (e.g. Teams, Zoom) or has been disconnected.
+
+The app keeps the last brightness level and resumes automatically once the camera is available again.</value></data>
+  <data name="Tray_CameraMultiAppHint" xml:space="preserve"><value>
+
+You can try enabling "Allow multiple apps to use camera at the same time" in Windows Settings (this may limit available resolutions). Open camera settings?</value></data>
+
+  <data name="Settings_Title" xml:space="preserve"><value>Brightness – Settings</value></data>
+  <data name="Settings_GroupAppearance" xml:space="preserve"><value>Appearance &amp; language</value></data>
+  <data name="Settings_GroupBrightness" xml:space="preserve"><value>Brightness control</value></data>
+  <data name="Settings_AutoAdjust" xml:space="preserve"><value>Automatic adjustment</value></data>
+  <data name="Settings_StartWithSystem" xml:space="preserve"><value>Start with system</value></data>
+  <data name="Settings_Interval" xml:space="preserve"><value>Measurement interval (s)</value></data>
+  <data name="Settings_Smoothing" xml:space="preserve"><value>Smoothing (EMA)</value></data>
+  <data name="Settings_Hysteresis" xml:space="preserve"><value>Hysteresis (%)</value></data>
+  <data name="Settings_Camera" xml:space="preserve"><value>Camera</value></data>
+  <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
+  <data name="Settings_Theme" xml:space="preserve"><value>Theme</value></data>
+  <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
+  <data name="Settings_ThemeLight" xml:space="preserve"><value>Light</value></data>
+  <data name="Settings_ThemeDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="Settings_Language" xml:space="preserve"><value>Language</value></data>
+  <data name="Settings_CurveLabel" xml:space="preserve"><value>Curve (X: camera brightness 0–255, Y: monitor %; LMB add/select, RMB/Del remove, arrows ±1, Shift ±5):</value></data>
+  <data name="Settings_MeasureHeader" xml:space="preserve"><value>Reading test:</value></data>
+  <data name="Settings_Measure" xml:space="preserve"><value>Measure</value></data>
+  <data name="Settings_Continuous" xml:space="preserve"><value>Continuous reading</value></data>
+  <data name="Settings_ReadingEmpty" xml:space="preserve"><value>Result: –</value></data>
+  <data name="Settings_ReadingMeasuring" xml:space="preserve"><value>Result: reading…</value></data>
+  <data name="Settings_ReadingUnavailable" xml:space="preserve"><value>Result: camera unavailable</value></data>
+  <data name="Settings_ReadingValue" xml:space="preserve"><value>Result: {0:F0} / 255 → {1:F0}%</value></data>
+  <data name="Settings_Debug" xml:space="preserve"><value>Debug</value></data>
+  <data name="Settings_DebugNoData" xml:space="preserve"><value>No data — take a measurement.</value></data>
+  <data name="Settings_NoCameras" xml:space="preserve"><value>No cameras detected</value></data>
+  <data name="Settings_AboutTooltip" xml:space="preserve"><value>About</value></data>
+  <data name="Settings_CurveTooClose" xml:space="preserve"><value>Curve endpoints are too close together. Adjust the curve.</value></data>
+
+  <data name="CameraSettings_Title" xml:space="preserve"><value>Camera Settings</value></data>
+  <data name="CameraSettings_Resolution" xml:space="preserve"><value>Resolution</value></data>
+  <data name="CameraSettings_Fps" xml:space="preserve"><value>FPS</value></data>
+  <data name="CameraSettings_Exposure" xml:space="preserve"><value>Exposure</value></data>
+  <data name="CameraSettings_LivePreview" xml:space="preserve"><value>Live preview</value></data>
+  <data name="CameraSettings_Scanning" xml:space="preserve"><value>Scanning resolutions…</value></data>
+  <data name="CameraSettings_DetectedCount" xml:space="preserve"><value>Detected resolutions: {0}</value></data>
+  <data name="CameraSettings_NoModes" xml:space="preserve"><value>No modes detected (camera busy?).</value></data>
+  <data name="CameraSettings_PreviewEmpty" xml:space="preserve"><value>Preview: –</value></data>
+  <data name="CameraSettings_PreviewOff" xml:space="preserve"><value>Preview: off</value></data>
+  <data name="CameraSettings_PreviewStarting" xml:space="preserve"><value>Preview: starting…</value></data>
+  <data name="CameraSettings_PreviewUnavailable" xml:space="preserve"><value>Preview: camera unavailable</value></data>
+  <data name="CameraSettings_PreviewError" xml:space="preserve"><value>Preview: read error</value></data>
+  <data name="CameraSettings_PreviewInfo" xml:space="preserve"><value>Preview: {0}×{1}</value></data>
+  <data name="CameraSettings_PreviewInfoFps" xml:space="preserve"><value>Preview: {0}×{1}  |  {2:F1} fps</value></data>
+
+  <data name="About_Title" xml:space="preserve"><value>About – AmbientBrightness</value></data>
+  <data name="About_Description" xml:space="preserve"><value>A cross-platform tray app (Windows / Linux) that measures ambient light with a camera and automatically adjusts monitor brightness using an editable curve.</value></data>
+
+  <data name="Monitor_All" xml:space="preserve"><value>All monitors</value></data>
+  <data name="Monitor_Builtin" xml:space="preserve"><value>Built-in display</value></data>
+  <data name="Monitor_External" xml:space="preserve"><value>External monitor</value></data>
+
+  <data name="Camera_FallbackName" xml:space="preserve"><value>Camera {0}</value></data>
+  <data name="Camera_DebugModeOpen" xml:space="preserve"><value>open</value></data>
+  <data name="Camera_DebugModeCold" xml:space="preserve"><value>cold start</value></data>
+  <data name="Camera_DebugFormat" xml:space="preserve"><value>Camera: #{0}  |  Mode: {1}  |  Time: {2:F0} ms
+Resolution: {3:F0}×{4:F0}  |  FPS: {5:F1}  |  FourCC: {6}
+AutoExp: {7:F2}  |  Exp: {8:F2}  |  Gain/ISO: {9:F2}
+Brightness: {10:F1}  |  Contrast: {11:F1}</value></data>
+</root>
