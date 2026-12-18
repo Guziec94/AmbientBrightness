@@ -2,6 +2,12 @@
 
 Wieloplatformowa aplikacja w trayu (Avalonia UI, Windows / Linux): mierzy jasność otoczenia kamerą i automatycznie reguluje jasność wybranego monitora (lub wszystkich) według edytowalnej krzywej.
 
+> Aplikacja jest rozwijana w stylu *vibe coding* (współtworzona z AI).
+
+## Pobieranie
+Najnowsze wydanie: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBrightness/releases/latest)
+*(Wersje alpha / pre-release znajdziesz na stronie [wszystkich wydań](https://github.com/Guziec94/AmbientBrightness/releases).)*
+
 ## Wymagania
 - .NET 8 SDK
 - Kamera (USB / wbudowana)
@@ -27,7 +33,7 @@ Linux:
 - **Edytor krzywej**: oś X = jasność z kamery (`0–255`), oś Y = jasność monitora (`0–100%`). LPM zaznacza/przesuwa/dodaje punkt, PPM lub `Delete`/`Backspace` usuwa (min. 2). Zaznaczony punkt (pomarańczowy) można precyzyjnie przesuwać strzałkami (`±1`, z `Shift` `±5`). Stabilne sortowanie zachowuje zaznaczenie przy równym `Luma`.
 - **Ustawienia kamery (`⚙`)**: rozdzielczości i obsługiwane FPS (DirectShow `IAMStreamConfig` na Windows / `v4l2-ctl` na Linuxie), suwak stałej ekspozycji (zakres `-13..0` na Windows; na Linuxie odczytywany z `v4l2-ctl --list-ctrls`) oraz opcjonalny podgląd na żywo (domyślnie wyłączony) z ramką, wskaźnikiem ładowania i rzeczywistym FPS.
 - **Zwijana sekcja `Test odczytu`**: przyciski `Odczytaj`, `Ciągły odczyt jasności`, wynik (`Wynik: … / 255 → …%`) oraz checkbox `Debug` z parametrami kamery.
-- **Przyciski i skróty**: `Zastosuj` (zapisuje i zostawia okno otwarte; przeładowuje przy zmianie języka), `Zapisz` (zapisuje i zawsze zamyka; nie jest `IsDefault`, więc `Enter` w polach liczbowych nie zamyka przypadkowo okna), `?` (`O programie…`), `Esc` zamyka każde okno, potwierdzenie przy niezapisanych zmianach.
+- **Przyciski i skróty**: `Zastosuj` (zapisuje i zostawia okno otwarte; przeładowuje przy zmianie języka), `Zapisz` (zawsze zamyka okno — przy nieprawidłowej krzywej odrzuca zmianę; nie jest `IsDefault`, więc `Enter` w polach liczbowych nie zamyka przypadkowo okna), `?` (`O programie…` z numerem wersji), `Esc` zamyka każde okno, potwierdzenie przy niezapisanych zmianach.
 - **Obsługa zajętej kamery**: gdy inna aplikacja (np. Teams) używa kamery, utrzymywana jest ostatnia jasność, ikona szarzeje, a na Windows 11 w menu PPM pojawia się propozycja otwarcia ustawień współdzielenia kamery.
 
 Ustawienia zapisują się w `%APPDATA%\AmbientBrightness\settings.json` (Windows) lub `~/.config/AmbientBrightness/settings.json` (Linux).
@@ -47,7 +53,7 @@ Ustawienia zapisują się w `%APPDATA%\AmbientBrightness\settings.json` (Windows
 Lekki zestaw testów (bez dodatkowych zależności NuGet) sprawdzający `BrightnessMapper` oraz parsery `LinuxV4l2Interop` i `LinuxDdcBackend`.
 
 ## Znane ograniczenia
-- Część sterowników DirectShow / V4L2 ignoruje `AutoExposure = 0.25` — czułość zależy od sprzętu.
+- Część sterowników ignoruje ręczną ekspozycję (`AutoExposure = 0.25` w DirectShow / `1` w V4L2) — czułość zależy od sprzętu.
 - Włączenie „Współdzielenia kamery wielu aplikacjom” w Windows 11 pozwala używać kamery równolegle z Teams, ale może ograniczyć wybór rozdzielczości (np. tylko `1280×720`).
 - Ścieżka Linuxa kompiluje się pod `net8.0`, ale nie była testowana na fizycznym środowisku Linux.
 
@@ -66,6 +72,3 @@ Lekki zestaw testów (bez dodatkowych zależności NuGet) sprawdzający `Brightn
   - `Linux/` — `LinuxBacklightBackend`, `LinuxDdcBackend`.
 - `UI/` — tray (`TrayApp`), ikona (`TrayIconFactory`), wspólne helpery layoutu (`UiHelpers`), edytor krzywej (`CurveEditorControl`), okna (`SettingsWindow`, `CameraSettingsWindow`, `AboutWindow`, `DialogWindow`).
 - `tests/AmbientBrightness.Tests/` — testy jednostkowe mapowania krzywej i parserów Linux.
-
-## Autor
-[https://github.com/Guziec94](https://github.com/Guziec94)
