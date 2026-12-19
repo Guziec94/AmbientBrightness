@@ -252,6 +252,20 @@ void Check(bool condition, string name)
         "IsValidUserName rejects unsafe characters");
 }
 
+// ---------- LinuxBacklightBackend.IsOutputEnabled ----------
+{
+    Check(LinuxBacklightBackend.IsOutputEnabled("enabled", "0"),
+        "IsOutputEnabled returns true for enabled output");
+    Check(!LinuxBacklightBackend.IsOutputEnabled("disabled", "0"),
+        "IsOutputEnabled returns false when DRM connector is disabled");
+    Check(!LinuxBacklightBackend.IsOutputEnabled(null, "4"),
+        "IsOutputEnabled falls back to bl_power and detects powered-off backlight");
+    Check(LinuxBacklightBackend.IsOutputEnabled(null, "0"),
+        "IsOutputEnabled returns true when bl_power is 0");
+    Check(LinuxBacklightBackend.IsOutputEnabled(null, null),
+        "IsOutputEnabled defaults to true when files are missing");
+}
+
 // ---------- CameraPlatform.NormalizeLuma ----------
 {
     static bool Near(double a, double b) => Math.Abs(a - b) < 0.001;

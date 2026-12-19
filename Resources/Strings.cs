@@ -70,7 +70,10 @@ public static class Strings
     public static string Settings_HysteresisTooltip => Get(nameof(Settings_HysteresisTooltip));
     public static string Settings_Camera => Get(nameof(Settings_Camera));
     public static string Settings_Monitor => Get(nameof(Settings_Monitor));
+    public static string Settings_MonitorsHeader => Get(nameof(Settings_MonitorsHeader));
+    public static string Settings_RefreshMonitorsTooltip => Get(nameof(Settings_RefreshMonitorsTooltip));
     public static string Settings_MonitorEnabled => Get(nameof(Settings_MonitorEnabled));
+    public static string Settings_MonitorDisabledHint => Get(nameof(Settings_MonitorDisabledHint));
     public static string Settings_NoMonitors => Get(nameof(Settings_NoMonitors));
     public static string Settings_Theme => Get(nameof(Settings_Theme));
     public static string Settings_ThemeSystem => Get(nameof(Settings_ThemeSystem));

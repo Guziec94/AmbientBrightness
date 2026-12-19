@@ -82,7 +82,10 @@ Apply this value?</value></data>
 • Higher value → fewer updates and no flickering on minor light fluctuations.</value></data>
   <data name="Settings_Camera" xml:space="preserve"><value>Camera</value></data>
   <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
+  <data name="Settings_MonitorsHeader" xml:space="preserve"><value>Monitors</value></data>
+  <data name="Settings_RefreshMonitorsTooltip" xml:space="preserve"><value>Rescan connected monitors</value></data>
   <data name="Settings_MonitorEnabled" xml:space="preserve"><value>Control this display's brightness</value></data>
+  <data name="Settings_MonitorDisabledHint" xml:space="preserve"><value>This display is currently disabled in system settings.</value></data>
   <data name="Settings_NoMonitors" xml:space="preserve"><value>No supported monitors detected</value></data>
   <data name="Settings_Theme" xml:space="preserve"><value>Theme</value></data>
   <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>

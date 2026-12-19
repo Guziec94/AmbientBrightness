@@ -30,7 +30,7 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
                 string label = dirs.Length == 1
                     ? $"{Strings.Monitor_Builtin} ({name})"
                     : $"{Strings.Monitor_Builtin} #{i + 1} ({name})";
-                result.Add(new MonitorOption($"{Prefix}{name}", label));
+                result.Add(new MonitorOption($"{Prefix}{name}", label, IsBacklightActive(dirs[i])));
             }
         }
         catch { /* brak uprawnień do /sys/class/backlight */ }
@@ -49,6 +49,8 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
             {
                 string name = Path.GetFileName(dir);
                 if (targetKey != null && !string.Equals(name, targetKey, StringComparison.Ordinal))
+                    continue;
+                if (!IsBacklightActive(dir))
                     continue;
 
                 string maxPath = Path.Combine(dir, "max_brightness");
@@ -119,6 +121,45 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
             backlightName,
             valueStr
         }, timeoutMs: 2000) != null;
+    }
+
+    private static bool IsBacklightActive(string backlightDir)
+    {
+        try
+        {
+            string? enabledText = null;
+            FileSystemInfo? target = File.ResolveLinkTarget(backlightDir, returnFinalTarget: true);
+            string resolvedDir = target?.FullName ?? backlightDir;
+            string? parentDir = Path.GetDirectoryName(resolvedDir);
+            if (!string.IsNullOrEmpty(parentDir))
+            {
+                string enabledPath = Path.Combine(parentDir, "enabled");
+                if (File.Exists(enabledPath))
+                    enabledText = File.ReadAllText(enabledPath).Trim();
+            }
+
+            string? blPowerText = null;
+            string blPowerPath = Path.Combine(backlightDir, "bl_power");
+            if (File.Exists(blPowerPath))
+                blPowerText = File.ReadAllText(blPowerPath).Trim();
+
+            return IsOutputEnabled(enabledText, blPowerText);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    internal static bool IsOutputEnabled(string? enabledText, string? blPowerText)
+    {
+        if (!string.IsNullOrWhiteSpace(enabledText))
+            return !string.Equals(enabledText.Trim(), "disabled", StringComparison.OrdinalIgnoreCase);
+
+        if (int.TryParse(blPowerText?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int blPower))
+            return blPower == 0;
+
+        return true;
     }
 
     public int? GetBrightness(string targetKey)

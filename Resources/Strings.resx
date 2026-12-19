@@ -82,7 +82,10 @@ Ustawić tę wartość?</value></data>
 • Większa wartość → rzadsze zmiany i brak migotania przy drobnych wahaniach światła.</value></data>
   <data name="Settings_Camera" xml:space="preserve"><value>Kamera</value></data>
   <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
+  <data name="Settings_MonitorsHeader" xml:space="preserve"><value>Monitory</value></data>
+  <data name="Settings_RefreshMonitorsTooltip" xml:space="preserve"><value>Przeskanuj ponownie podłączone monitory</value></data>
   <data name="Settings_MonitorEnabled" xml:space="preserve"><value>Kontroluj jasność tego wyświetlacza</value></data>
+  <data name="Settings_MonitorDisabledHint" xml:space="preserve"><value>Ten wyświetlacz jest obecnie wyłączony w ustawieniach systemu.</value></data>
   <data name="Settings_NoMonitors" xml:space="preserve"><value>Brak wykrytych obsługiwanych monitorów</value></data>
   <data name="Settings_Theme" xml:space="preserve"><value>Motyw</value></data>
   <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
