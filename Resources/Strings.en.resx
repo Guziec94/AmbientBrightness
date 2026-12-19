@@ -14,7 +14,7 @@
   </resheader>
 
   <data name="AppName" xml:space="preserve"><value>AmbientBrightness</value></data>
-  <data name="GitHubUrl" xml:space="preserve"><value>https://github.com/Guziec94</value></data>
+  <data name="GitHubUrl" xml:space="preserve"><value>https://github.com/Guziec94/AmbientBrightness</value></data>
 
   <data name="Common_Save" xml:space="preserve"><value>Save</value></data>
   <data name="Common_Ok" xml:space="preserve"><value>OK</value></data>
@@ -48,6 +48,9 @@ You can try enabling "Allow multiple apps to use camera at the same time" in Win
   <data name="Settings_AutoAdjust" xml:space="preserve"><value>Automatic adjustment</value></data>
   <data name="Settings_StartWithSystem" xml:space="preserve"><value>Start with system</value></data>
   <data name="Settings_Interval" xml:space="preserve"><value>Measurement interval (s)</value></data>
+  <data name="Settings_IntervalTooltip" xml:space="preserve"><value>Delay between consecutive ambient light measurements.
+• 0–1 s: camera stays active continuously (lowest latency, LED stays on).
+• &gt; 1 s: camera turns on only for the moment of reading.</value></data>
   <data name="Settings_BenchmarkTooltip" xml:space="preserve"><value>Test monitor brightness response speed (suggests minimum interval)</value></data>
   <data name="Settings_BenchmarkTitle" xml:space="preserve"><value>Monitor speed test</value></data>
   <data name="Settings_BenchmarkFailed" xml:space="preserve"><value>Could not change monitor brightness during the test.</value></data>
@@ -67,7 +70,7 @@ Apply this value?</value></data>
 • Higher value → fewer updates and no flickering on minor light fluctuations.</value></data>
   <data name="Settings_Camera" xml:space="preserve"><value>Camera</value></data>
   <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
-  <data name="Settings_MonitorEnabled" xml:space="preserve"><value>Control monitor brightness</value></data>
+  <data name="Settings_MonitorEnabled" xml:space="preserve"><value>Control this display's brightness</value></data>
   <data name="Settings_NoMonitors" xml:space="preserve"><value>No supported monitors detected</value></data>
   <data name="Settings_Theme" xml:space="preserve"><value>Theme</value></data>
   <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
@@ -110,6 +113,7 @@ Apply this value?</value></data>
 
   <data name="About_Title" xml:space="preserve"><value>About – AmbientBrightness</value></data>
   <data name="About_Description" xml:space="preserve"><value>A cross-platform tray app (Windows / Linux) that measures ambient light with a camera and automatically adjusts monitor brightness using an editable curve.</value></data>
+  <data name="About_MoreInfo" xml:space="preserve"><value>More about the project:</value></data>
   <data name="About_SupportText" xml:space="preserve"><value>Like the app? Buy me a coffee:</value></data>
   <data name="PayPalUrl" xml:space="preserve"><value>https://www.paypal.com/paypalme/Guziec94</value></data>
 

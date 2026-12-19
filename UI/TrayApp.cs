@@ -20,25 +20,23 @@ public sealed class TrayApp : IDisposable
     private readonly NativeMenuItem _settingsItem;
     private readonly NativeMenuItem _aboutItem;
     private readonly NativeMenuItem _exitItem;
-    private readonly CancellationTokenSource _cts = new();
-    private CancellationTokenSource _delayCts = new();
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly AmbientLightService _lightService;
     private readonly WindowIcon _icon = TrayIconFactory.Gold();
     private readonly WindowIcon _iconBusy = TrayIconFactory.Gray();
 
-    private int _resolvedCameraIndex;
     private int _lastCameraIndex;
     private string _lastCameraName = "";
-    private bool _cameraDirty;
     private List<(string Id, bool Enabled, List<CurvePoint> Curve)> _activeProfiles = new();
     private readonly Dictionary<string, int> _lastAppliedByMonitor = new(StringComparer.Ordinal);
     private double? _smoothed;
     private int _lastAppliedSummary = -1;
     private bool _isBusyIcon;
+    private bool _isGrayIcon;
     private bool _disposed;
     private SettingsWindow? _window;
     private AboutWindow? _aboutWindow;
     private bool _openingSettings;
+    private bool _applying;
 
     public TrayApp(IClassicDesktopStyleApplicationLifetime desktop, AppSettings settings)
     {
@@ -46,9 +44,9 @@ public sealed class TrayApp : IDisposable
         _s = settings;
         RefreshActiveProfiles();
 
-        _autoItem = new NativeMenuItem(Strings.Tray_Auto)
+        _autoItem = new NativeMenuItem(Strings.Settings_AutoAdjust)
         {
-            ToggleType = NativeMenuItemToggleType.CheckBox,
+            ToggleType = MenuItemToggleType.CheckBox,
             IsChecked = _s.Enabled,
         };
         _autoItem.Click += (_, _) =>
@@ -56,13 +54,16 @@ public sealed class TrayApp : IDisposable
             _s.Enabled = !_s.Enabled;
             _autoItem.IsChecked = _s.Enabled;
             _s.Save();
+            _window?.SyncAutoAdjust(_s.Enabled);
+            UpdateTrayIcon();
+            _lightService?.Wake();
         };
 
         _busyItem = new NativeMenuItem(Strings.Tray_CameraBusyDetails) { IsVisible = false };
         _busyItem.Click += async (_, _) => await ShowCameraUnavailableDialogAsync();
 
         _applyNowItem = new NativeMenuItem(Strings.Tray_ApplyNow);
-        _applyNowItem.Click += (_, _) => _ = CycleAsync(force: true);
+        _applyNowItem.Click += (_, _) => _ = ApplyNowAsync();
 
         _settingsItem = new NativeMenuItem(Strings.Tray_Settings);
         _settingsItem.Click += (_, _) => ShowSettings();
@@ -82,93 +83,60 @@ public sealed class TrayApp : IDisposable
         menu.Add(new NativeMenuItemSeparator());
         menu.Add(_exitItem);
 
+        _isGrayIcon = !_s.Enabled;
         _tray = new TrayIcon
         {
-            Icon = _icon,
+            Icon = _isGrayIcon ? _iconBusy : _icon,
             ToolTipText = Strings.Tray_Starting,
             Menu = menu,
             IsVisible = true,
         };
         _tray.Clicked += (_, _) => ShowSettings();
+        if (Avalonia.Application.Current is { } app)
+            TrayIcon.SetIcons(app, new TrayIcons { _tray });
 
-        _resolvedCameraIndex = CameraPlatform.ResolveCameraIndex(_s.CameraName, _s.CameraIndex);
         _lastCameraIndex = _s.CameraIndex;
         _lastCameraName = _s.CameraName;
-        Dispatcher.UIThread.Post(() => _ = RunLoopAsync(), DispatcherPriority.Background);
+
+        _lightService = new AmbientLightService(_s, () => _s.Enabled);
+        _lightService.Measured += OnLightMeasured;
+        _lightService.Start();
     }
 
-    private async Task RunLoopAsync()
+    private void OnLightMeasured(double? raw)
     {
-        try
+        if (raw is null)
         {
-            while (!_cts.IsCancellationRequested)
-            {
-                if (!_s.Enabled || CameraLightSensor.PreviewActive || BrightnessController.BenchmarkActive)
-                {
-                    await DelayInterruptibleAsync(TimeSpan.FromMilliseconds(500));
-                    continue;
-                }
-
-                if (_gate.CurrentCount == 0)
-                {
-                    await DelayInterruptibleAsync(TimeSpan.FromMilliseconds(100));
-                    continue;
-                }
-
-                bool ok = await CycleAsync();
-
-                int interval = Math.Max(0, _s.IntervalSeconds);
-                if (interval > 0)
-                    await DelayInterruptibleAsync(TimeSpan.FromSeconds(interval));
-                else if (!ok)
-                    await DelayInterruptibleAsync(TimeSpan.FromSeconds(3));
-                else
-                    await DelayInterruptibleAsync(TimeSpan.FromMilliseconds(20));
-            }
+            SetBusyState(true);
+            SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
+            return;
         }
-        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+
+        SetBusyState(false);
+        if (!_s.Enabled || _applying) return;
+        _ = ApplyReadingAsync(raw.Value, force: false);
     }
 
-    private async Task DelayInterruptibleAsync(TimeSpan delay)
+    private async Task ApplyNowAsync()
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, _delayCts.Token);
-        try { await Task.Delay(delay, linked.Token); }
-        catch (OperationCanceledException) when (!_cts.IsCancellationRequested) { }
+        double? raw = await _lightService.MeasureNowAsync();
+        if (raw is null)
+        {
+            SetBusyState(true);
+            SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
+            return;
+        }
+
+        SetBusyState(false);
+        await ApplyReadingAsync(raw.Value, force: true);
     }
 
-    private void WakeLoop()
+    private async Task ApplyReadingAsync(double raw, bool force)
     {
-        var old = _delayCts;
-        _delayCts = new CancellationTokenSource();
-        old.Cancel();
-        old.Dispose();
-    }
-
-    private async Task<bool> CycleAsync(bool force = false)
-    {
-        if (CameraLightSensor.PreviewActive || BrightnessController.BenchmarkActive) return true;
-        if (!await _gate.WaitAsync(force ? -1 : 0)) return true;
+        if (_disposed || CameraLightSensor.PreviewActive || BrightnessController.BenchmarkActive) return;
+        _applying = true;
         try
         {
-            bool keepOpen = _s.Enabled && _s.IntervalSeconds == 0;
-            bool reResolve = _cameraDirty;
-            _cameraDirty = false;
-            double? raw = await Task.Run(() =>
-            {
-                if (reResolve)
-                    _resolvedCameraIndex = CameraPlatform.ResolveCameraIndex(_s.CameraName, _s.CameraIndex);
-                return CameraLightSensor.Measure(_resolvedCameraIndex, _s.CameraWidth, _s.CameraHeight, _s.CameraFps, keepOpen);
-            });
-            if (raw is null)
-            {
-                _resolvedCameraIndex = CameraPlatform.ResolveCameraIndex(_s.CameraName, _s.CameraIndex);
-                SetBusyState(true);
-                SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
-                return false;
-            }
-
-            SetBusyState(false);
-
             double w = Math.Clamp(_s.Smoothing, 0.05, 1.0);
             _smoothed = _smoothed is null ? raw : _smoothed * (1 - w) + raw * w;
 
@@ -177,7 +145,7 @@ public sealed class TrayApp : IDisposable
             if (enabledProfiles.Count == 0)
             {
                 SetTip(Strings.Tray_StatusTip(_smoothed.Value, _lastAppliedSummary >= 0 ? _lastAppliedSummary : 0));
-                return true;
+                return;
             }
 
             var appliedPercents = new List<int>(enabledProfiles.Count);
@@ -205,23 +173,11 @@ public sealed class TrayApp : IDisposable
                 SetTip(Strings.Tray_StatusTip(_smoothed.Value, appliedPercents[0]));
             else
                 SetTip($"{_smoothed:F0}/255 → {string.Join(" / ", appliedPercents.Select(p => $"{p}%"))}");
-            return true;
         }
         finally
         {
-            _gate.Release();
+            _applying = false;
         }
-    }
-
-    private async Task<double?> MeasureRawAsync(int cameraIndex, bool keepOpen)
-    {
-        await _gate.WaitAsync();
-        try
-        {
-            return await Task.Run(() =>
-                CameraLightSensor.Measure(cameraIndex, _s.CameraWidth, _s.CameraHeight, _s.CameraFps, keepOpen));
-        }
-        finally { _gate.Release(); }
     }
 
     private void ShowSettings()
@@ -239,21 +195,22 @@ public sealed class TrayApp : IDisposable
         _openingSettings = true;
         try
         {
-            var win = new SettingsWindow(_s, MeasureRawAsync, reloadWindow =>
+            var win = new SettingsWindow(_s, _lightService, reloadWindow =>
             {
                 _autoItem.IsChecked = _s.Enabled;
+                UpdateTrayIcon();
                 RefreshMenuStrings();
                 RefreshActiveProfiles();
-                if (_lastCameraIndex != _s.CameraIndex || !string.Equals(_lastCameraName, _s.CameraName, StringComparison.OrdinalIgnoreCase))
+                bool cameraChanged = _lastCameraIndex != _s.CameraIndex || !string.Equals(_lastCameraName, _s.CameraName, StringComparison.OrdinalIgnoreCase);
+                if (cameraChanged)
                 {
                     _lastCameraIndex = _s.CameraIndex;
                     _lastCameraName = _s.CameraName;
-                    _cameraDirty = true;
                 }
                 _smoothed = null;
                 _lastAppliedByMonitor.Clear();
                 _lastAppliedSummary = -1;
-                WakeLoop();
+                _lightService.NotifySettingsChanged(cameraChanged);
                 if (reloadWindow)
                 {
                     var old = _window;
@@ -269,6 +226,7 @@ public sealed class TrayApp : IDisposable
             };
             _window = win;
             win.Show();
+            _lightService?.Wake();
         }
         finally
         {
@@ -290,7 +248,7 @@ public sealed class TrayApp : IDisposable
 
     private void RefreshMenuStrings()
     {
-        _autoItem.Header = Strings.Tray_Auto;
+        _autoItem.Header = Strings.Settings_AutoAdjust;
         _busyItem.Header = Strings.Tray_CameraBusyDetails;
         _applyNowItem.Header = Strings.Tray_ApplyNow;
         _settingsItem.Header = Strings.Tray_Settings;
@@ -332,8 +290,16 @@ public sealed class TrayApp : IDisposable
     {
         if (_isBusyIcon == busy) return;
         _isBusyIcon = busy;
-        _tray.Icon = busy ? _iconBusy : _icon;
         _busyItem.IsVisible = busy;
+        UpdateTrayIcon();
+    }
+
+    private void UpdateTrayIcon()
+    {
+        bool gray = !_s.Enabled || _isBusyIcon;
+        if (_isGrayIcon == gray) return;
+        _isGrayIcon = gray;
+        _tray.Icon = gray ? _iconBusy : _icon;
     }
 
     private async Task ShowCameraUnavailableDialogAsync()
@@ -369,14 +335,11 @@ public sealed class TrayApp : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _cts.Cancel();
-        _delayCts.Cancel();
+        _lightService.Measured -= OnLightMeasured;
+        _lightService.Dispose();
         _tray.IsVisible = false;
         _tray.Dispose();
         _window?.ForceClose();
         _aboutWindow?.Close();
-        Task.Run(CameraLightSensor.Release).Wait(500);
-        _delayCts.Dispose();
-        _cts.Dispose();
     }
 }

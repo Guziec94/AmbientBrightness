@@ -25,6 +25,13 @@ public sealed class SettingsWindow : Window
         public required CurveEditorControl Curve { get; init; }
     }
 
+    private static readonly double[] IntervalSteps =
+    {
+        0, 1, 1.5, 2, 3, 4, 5, 6, 8, 10,
+        15, 20, 30, 45, 60,
+        90, 120, 150, 180, 240, 300,
+    };
+
     private static readonly ThemeOption[] LanguageOptions =
     {
         new("pl", "Polski"),
@@ -32,12 +39,27 @@ public sealed class SettingsWindow : Window
     };
 
     private readonly AppSettings _s;
-    private readonly Func<int, bool, Task<double?>> _measure;
+    private readonly AmbientLightService _lightService;
     private readonly Action<bool> _onChanged;
 
     private readonly CheckBox _chkAuto = new() { Content = Strings.Settings_AutoAdjust };
     private readonly CheckBox _chkStartup = new() { Content = Strings.Settings_StartWithSystem };
-    private readonly NumericUpDown _numInterval = new() { Minimum = 0, Maximum = 600, Increment = 1, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Slider _sldInterval = new()
+    {
+        Minimum = 0,
+        Maximum = IntervalSteps.Length - 1,
+        TickFrequency = 1,
+        IsSnapToTickEnabled = true,
+        VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+    private readonly TextBlock _lblIntervalValue = new()
+    {
+        MinWidth = 64,
+        TextAlignment = TextAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = new Thickness(8, 0, 0, 0),
+    };
     private readonly Button _btnBenchmark = new()
     {
         Content = new PathIcon
@@ -76,24 +98,24 @@ public sealed class SettingsWindow : Window
     private readonly TextBlock _lblNoMonitors = new() { Text = Strings.Settings_NoMonitors, Opacity = 0.75, IsVisible = false };
     private readonly ComboBox _cmbTheme = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _cmbLanguage = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = LanguageOptions };
-    private readonly Button _btnMeasure = new() { Content = Strings.Settings_Measure, MinWidth = 76, HorizontalContentAlignment = HorizontalAlignment.Center };
-    private readonly CheckBox _chkContinuous = new() { Content = Strings.Settings_Continuous, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _lblReading = new() { Text = Strings.Settings_ReadingEmpty };
     private readonly CheckBox _chkDebug = new() { Content = Strings.Settings_Debug, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _lblDebug = new() { IsVisible = false, Opacity = 0.72, FontSize = 12, TextWrapping = TextWrapping.Wrap };
-    private readonly Button _btnAbout = new() { Content = "?", Width = 28, Height = 28, Padding = new Thickness(0), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly Button _btnToggleMeasure = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(8, 5) };
-    private readonly StackPanel _measureContent = new() { Spacing = 8, IsVisible = false, Margin = new Thickness(0, 4, 0, 0) };
-    private bool _measureExpanded;
+    private readonly Button _btnAbout = new()
+    {
+        Content = Strings.Settings_AboutTooltip,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Center,
+        Padding = new Thickness(12, 6),
+    };
 
     private double? _lastMeasured;
-    private CancellationTokenSource? _liveCts;
     private bool _loading = true;
 
-    public SettingsWindow(AppSettings s, Func<int, bool, Task<double?>> measure, Action<bool> onChanged, WindowIcon? icon)
+    public SettingsWindow(AppSettings s, AmbientLightService lightService, Action<bool> onChanged, WindowIcon? icon)
     {
         _s = s;
-        _measure = measure;
+        _lightService = lightService;
         _onChanged = onChanged;
 
         Title = Strings.Settings_Title;
@@ -102,23 +124,26 @@ public sealed class SettingsWindow : Window
         SizeToContent = SizeToContent.WidthAndHeight;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
-        var root = new StackPanel { Margin = new Thickness(16), Spacing = 10, Width = 432 };
+        var root = new Grid
+        {
+            Margin = new Thickness(16),
+            ColumnDefinitions = new ColumnDefinitions("430,14,430"),
+        };
+
+        var leftColumn = new StackPanel { Spacing = 10, VerticalAlignment = VerticalAlignment.Top };
+        var rightColumn = new Grid
+        {
+            RowDefinitions = new RowDefinitions("*,Auto"),
+            VerticalAlignment = VerticalAlignment.Stretch,
+        };
 
         // Grupa 1: Wygląd i język
         var appearanceBody = new StackPanel { Spacing = 8 };
-        var appearanceHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        appearanceHeader.Children.Add(new TextBlock
+        appearanceBody.Children.Add(new TextBlock
         {
             Text = Strings.Settings_GroupAppearance,
             FontWeight = FontWeight.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
         });
-        ToolTip.SetTip(_btnAbout, Strings.Settings_AboutTooltip);
-        _btnAbout.Width = 26;
-        _btnAbout.Height = 26;
-        Grid.SetColumn(_btnAbout, 1);
-        appearanceHeader.Children.Add(_btnAbout);
-        appearanceBody.Children.Add(appearanceHeader);
 
         var appearanceGrid = new Grid
         {
@@ -129,7 +154,7 @@ public sealed class SettingsWindow : Window
         UiHelpers.AddRow(appearanceGrid, 1, Strings.Settings_Theme, _cmbTheme, bottomMargin: 0);
         appearanceBody.Children.Add(appearanceGrid);
         appearanceBody.Children.Add(_chkStartup);
-        root.Children.Add(UiHelpers.MakeGroup(appearanceBody));
+        leftColumn.Children.Add(UiHelpers.MakeGroup(appearanceBody));
 
         // Grupa 2: Regulacja jasności
         var brightnessBody = new StackPanel { Spacing = 8 };
@@ -146,11 +171,13 @@ public sealed class SettingsWindow : Window
             RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto"),
         };
         ToolTip.SetTip(_btnBenchmark, Strings.Settings_BenchmarkTooltip);
-        var intervalRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        intervalRow.Children.Add(_numInterval);
-        Grid.SetColumn(_btnBenchmark, 1);
+        var intervalRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto") };
+        intervalRow.Children.Add(_sldInterval);
+        Grid.SetColumn(_lblIntervalValue, 1);
+        intervalRow.Children.Add(_lblIntervalValue);
+        Grid.SetColumn(_btnBenchmark, 2);
         intervalRow.Children.Add(_btnBenchmark);
-        UiHelpers.AddRow(brightnessGrid, 0, Strings.Settings_Interval, intervalRow, bottomMargin: 8);
+        UiHelpers.AddRow(brightnessGrid, 0, Strings.Settings_Interval, intervalRow, bottomMargin: 8, tooltip: Strings.Settings_IntervalTooltip);
         UiHelpers.AddRow(brightnessGrid, 1, Strings.Settings_Smoothing, _numSmoothing, bottomMargin: 8, tooltip: Strings.Settings_SmoothingTooltip);
         UiHelpers.AddRow(brightnessGrid, 2, Strings.Settings_Hysteresis, _numHysteresis, bottomMargin: 8, tooltip: Strings.Settings_HysteresisTooltip);
 
@@ -160,37 +187,45 @@ public sealed class SettingsWindow : Window
         camRow.Children.Add(_btnCameraSettings);
         UiHelpers.AddRow(brightnessGrid, 3, Strings.Settings_Camera, camRow, bottomMargin: 0);
         brightnessBody.Children.Add(brightnessGrid);
+        leftColumn.Children.Add(UiHelpers.MakeGroup(brightnessBody));
+        leftColumn.Children.Add(_btnAbout);
 
-        _tabsMonitors.Margin = new Thickness(0, 6, 0, 0);
+        // Kolumna 2: Krzywe monitorów + odczyt bieżących warunków
+        _tabsMonitors.Padding = new Thickness(0);
+        _tabsMonitors.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _tabsMonitors.VerticalAlignment = VerticalAlignment.Stretch;
         _tabsMonitors.SelectionChanged += (_, _) => UpdateReadingLabel();
-        brightnessBody.Children.Add(_tabsMonitors);
-        brightnessBody.Children.Add(_lblNoMonitors);
-        root.Children.Add(UiHelpers.MakeGroup(brightnessBody));
+        Grid.SetRow(_tabsMonitors, 0);
+        Grid.SetRow(_lblNoMonitors, 0);
+        rightColumn.Children.Add(_tabsMonitors);
+        rightColumn.Children.Add(_lblNoMonitors);
 
-        // Sekcja zwijana: Pomiar bieżących warunków (domyślnie ukryta)
-        UpdateMeasureToggleText();
-        _btnToggleMeasure.Click += (_, _) =>
+        var measureBody = new StackPanel { Spacing = 8 };
+        measureBody.Children.Add(new TextBlock
         {
-            _measureExpanded = !_measureExpanded;
-            _measureContent.IsVisible = _measureExpanded;
-            UpdateMeasureToggleText();
-        };
-        var measureRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        measureRow.Children.Add(_btnMeasure);
-        measureRow.Children.Add(_chkContinuous);
-        _measureContent.Children.Add(measureRow);
-        _measureContent.Children.Add(_lblReading);
-        _measureContent.Children.Add(_chkDebug);
-        _measureContent.Children.Add(_lblDebug);
+            Text = Strings.Settings_MeasureHeader.TrimEnd(':'),
+            FontWeight = FontWeight.SemiBold,
+        });
+        measureBody.Children.Add(_lblReading);
+        measureBody.Children.Add(_chkDebug);
+        measureBody.Children.Add(_lblDebug);
+        var measureGroup = UiHelpers.MakeGroup(measureBody);
+        measureGroup.Margin = new Thickness(0, 10, 0, 0);
+        Grid.SetRow(measureGroup, 1);
+        rightColumn.Children.Add(measureGroup);
 
-        root.Children.Add(_btnToggleMeasure);
-        root.Children.Add(_measureContent);
+        Grid.SetColumn(leftColumn, 0);
+        Grid.SetColumn(rightColumn, 2);
+        root.Children.Add(leftColumn);
+        root.Children.Add(rightColumn);
 
         Content = root;
 
         _chkAuto.IsChecked = _s.Enabled;
         _chkStartup.IsChecked = Autostart.IsEnabled;
-        _numInterval.Value = Math.Clamp(_s.IntervalSeconds, 0, 600);
+        int intervalIdx = FindNearestIntervalIndex(_s.IntervalSeconds);
+        _sldInterval.Value = intervalIdx;
+        _lblIntervalValue.Text = FormatInterval(IntervalSteps[intervalIdx]);
         _numSmoothing.Value = (decimal)Math.Clamp(_s.Smoothing, 0.05, 1.0);
         _numHysteresis.Value = Math.Clamp(_s.Hysteresis, 0, 20);
         LoadDevices();
@@ -213,7 +248,11 @@ public sealed class SettingsWindow : Window
             if (_loading) return;
             try { Autostart.Set(_chkStartup.IsChecked == true); } catch { /* brak dostępu do rejestru */ }
         };
-        _numInterval.ValueChanged += (_, _) => SaveAndNotify();
+        _sldInterval.ValueChanged += (_, _) =>
+        {
+            _lblIntervalValue.Text = FormatInterval(SelectedIntervalSeconds());
+            SaveAndNotify();
+        };
         _numSmoothing.ValueChanged += (_, _) => SaveAndNotify();
         _numHysteresis.ValueChanged += (_, _) => SaveAndNotify();
         _cmbCamera.SelectionChanged += (_, _) => SaveAndNotify();
@@ -234,8 +273,6 @@ public sealed class SettingsWindow : Window
             }
         };
 
-        _btnMeasure.Click += async (_, _) => await DoMeasure();
-        _chkContinuous.IsCheckedChanged += (_, _) => ToggleContinuous();
         _chkDebug.IsCheckedChanged += (_, _) => ToggleDebug();
         _btnBenchmark.Click += async (_, _) => await RunBenchmarkAsync();
         _btnCameraSettings.Click += async (_, _) => await OpenCameraSettingsAsync();
@@ -245,21 +282,19 @@ public sealed class SettingsWindow : Window
             await about.ShowDialog(this);
         };
 
+        _lightService.Measured += OnLightMeasured;
+        if (_lightService.LastValue is { } initial)
+            OnLightMeasured(initial);
+
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { Close(); e.Handled = true; }
         };
         Closed += (_, _) =>
         {
-            StopContinuous();
+            _lightService.Measured -= OnLightMeasured;
             CameraLightSensor.CaptureDebug = false;
         };
-    }
-
-    private void UpdateMeasureToggleText()
-    {
-        string arrow = _measureExpanded ? "▾" : "▸";
-        _btnToggleMeasure.Content = $"{arrow}  {Strings.Settings_MeasureHeader.TrimEnd(':')}";
     }
 
     private void LoadDevices()
@@ -271,8 +306,6 @@ public sealed class SettingsWindow : Window
             _cmbCamera.SelectedIndex = 0;
             _cmbCamera.IsEnabled = false;
             _btnCameraSettings.IsEnabled = false;
-            _btnMeasure.IsEnabled = false;
-            _chkContinuous.IsEnabled = false;
         }
         else
         {
@@ -331,12 +364,19 @@ public sealed class SettingsWindow : Window
 
             ToolTip.SetTip(curve, Strings.Settings_CurveLabel);
 
-            var body = new StackPanel { Spacing = 6 };
+            var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
+            chk.Margin = new Thickness(0, 0, 0, 6);
+            Grid.SetRow(chk, 0);
             body.Children.Add(chk);
+            curve.HorizontalAlignment = HorizontalAlignment.Stretch;
+            curve.VerticalAlignment = VerticalAlignment.Stretch;
+            Grid.SetRow(curve, 1);
             body.Children.Add(curve);
 
             var framedBody = UiHelpers.MakeGroup(body);
             framedBody.Margin = new Thickness(0, 4, 0, 0);
+            framedBody.HorizontalAlignment = HorizontalAlignment.Stretch;
+            framedBody.VerticalAlignment = VerticalAlignment.Stretch;
 
             var headerText = new TextBlock
             {
@@ -356,6 +396,8 @@ public sealed class SettingsWindow : Window
                 FontSize = 13,
                 MinHeight = 30,
                 Padding = new Thickness(10, 4),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                VerticalContentAlignment = VerticalAlignment.Stretch,
             });
             _monitorTabs.Add(new MonitorTabState
             {
@@ -378,25 +420,22 @@ public sealed class SettingsWindow : Window
         _lblReading.Text = Strings.Settings_ReadingValue(v, Math.Round(BrightnessMapper.EvaluateCurve(curve.Points, v)));
     }
 
-    private async Task<bool> MeasureOnceAsync(bool keepOpen)
+    private void OnLightMeasured(double? val)
     {
-        int cameraIndex = _cmbCamera.SelectedItem is CameraDevice cam ? cam.Index : _s.CameraIndex;
-        if (_lastMeasured is null) _lblReading.Text = Strings.Settings_ReadingMeasuring;
-        double? val = await _measure(cameraIndex, keepOpen);
-        if (!IsVisible) return false;
+        if (!IsVisible && _lastMeasured is not null) return;
 
         _lastMeasured = val;
         foreach (var tab in _monitorTabs)
             tab.Curve.CurrentLuma = val;
+
         if (val is null)
         {
             _lblReading.Text = Strings.Settings_ReadingUnavailable;
-            return false;
+            return;
         }
 
         UpdateReadingLabel();
         if (_chkDebug.IsChecked == true) UpdateDebugLabel();
-        return true;
     }
 
     private void ToggleDebug()
@@ -411,14 +450,6 @@ public sealed class SettingsWindow : Window
     {
         _lblDebug.Text = CameraLightSensor.LastDebugInfo?.ToDisplayText()
                          ?? Strings.Settings_DebugNoData;
-    }
-
-    private async Task DoMeasure()
-    {
-        _btnMeasure.IsEnabled = false;
-        _lblReading.Text = Strings.Settings_ReadingMeasuring;
-        try { await MeasureOnceAsync(keepOpen: false); }
-        finally { if (IsVisible && _chkContinuous.IsChecked != true) _btnMeasure.IsEnabled = true; }
     }
 
     private async Task RunBenchmarkAsync()
@@ -443,7 +474,7 @@ public sealed class SettingsWindow : Window
                 tab.DisplayName, res.AvgMs, res.MaxMs, res.VerifiedSteps, res.TotalSteps, res.RecommendedIntervalSeconds);
             bool apply = await DialogWindow.ConfirmAsync(this, Strings.Settings_BenchmarkTitle, msg, Icon);
             if (apply)
-                _numInterval.Value = res.RecommendedIntervalSeconds;
+                _sldInterval.Value = FindNearestIntervalIndex(res.RecommendedIntervalSeconds);
         }
         finally
         {
@@ -452,50 +483,9 @@ public sealed class SettingsWindow : Window
         }
     }
 
-    private void ToggleContinuous()
-    {
-        if (_chkContinuous.IsChecked == true)
-        {
-            StopContinuous();
-            _liveCts = new CancellationTokenSource();
-            _btnMeasure.IsEnabled = false;
-            _ = RunContinuousAsync(_liveCts.Token);
-        }
-        else
-        {
-            StopContinuous();
-            if (_cmbCamera.IsEnabled) _btnMeasure.IsEnabled = true;
-        }
-    }
-
-    private async Task RunContinuousAsync(CancellationToken ct)
-    {
-        try
-        {
-            while (!ct.IsCancellationRequested && IsVisible)
-            {
-                bool ok = await MeasureOnceAsync(keepOpen: true);
-                if (ct.IsCancellationRequested || !IsVisible) break;
-                if (!ok) await Task.Delay(500, ct);
-            }
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    private void StopContinuous()
-    {
-        if (_liveCts is null) return;
-        _liveCts.Cancel();
-        _liveCts.Dispose();
-        _liveCts = null;
-        _ = Task.Run(CameraLightSensor.Release);
-    }
-
     private async Task OpenCameraSettingsAsync()
     {
         if (_cmbCamera.SelectedItem is not CameraDevice cam) return;
-        bool wasLive = _chkContinuous.IsChecked == true;
-        if (wasLive) _chkContinuous.IsChecked = false;
 
         CameraLightSensor.PreviewActive = true;
         try
@@ -506,9 +496,47 @@ public sealed class SettingsWindow : Window
         finally
         {
             CameraLightSensor.PreviewActive = false;
+            _lightService.Wake();
         }
+    }
 
-        if (wasLive && IsVisible) _chkContinuous.IsChecked = true;
+    private double SelectedIntervalSeconds()
+    {
+        int idx = Math.Clamp((int)Math.Round(_sldInterval.Value), 0, IntervalSteps.Length - 1);
+        return IntervalSteps[idx];
+    }
+
+    private static int FindNearestIntervalIndex(double seconds)
+    {
+        int best = 0;
+        double bestDiff = Math.Abs(IntervalSteps[0] - seconds);
+        for (int i = 1; i < IntervalSteps.Length; i++)
+        {
+            double diff = Math.Abs(IntervalSteps[i] - seconds);
+            if (diff < bestDiff)
+            {
+                bestDiff = diff;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private static string FormatInterval(double seconds)
+    {
+        if (seconds < 60.0)
+            return $"{seconds:0.#} s";
+        int mins = (int)(seconds / 60);
+        int rem = (int)Math.Round(seconds - mins * 60);
+        return rem == 0 ? $"{mins} min" : $"{mins} min {rem} s";
+    }
+
+    internal void SyncAutoAdjust(bool enabled)
+    {
+        bool prev = _loading;
+        _loading = true;
+        try { _chkAuto.IsChecked = enabled; }
+        finally { _loading = prev; }
     }
 
     internal void ForceClose() => Close();
@@ -518,7 +546,7 @@ public sealed class SettingsWindow : Window
         if (_loading) return;
 
         _s.Enabled = _chkAuto.IsChecked == true;
-        _s.IntervalSeconds = (int)Math.Round(_numInterval.Value ?? 0);
+        _s.IntervalSeconds = SelectedIntervalSeconds();
         _s.Smoothing = Math.Round((double)(_numSmoothing.Value ?? 0.5m), 2);
         _s.Hysteresis = (int)Math.Round(_numHysteresis.Value ?? 2);
         if (_cmbCamera.SelectedItem is CameraDevice cam)

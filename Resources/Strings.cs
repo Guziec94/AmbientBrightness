@@ -51,6 +51,7 @@ public static class Strings
     public static string Settings_AutoAdjust => Get(nameof(Settings_AutoAdjust));
     public static string Settings_StartWithSystem => Get(nameof(Settings_StartWithSystem));
     public static string Settings_Interval => Get(nameof(Settings_Interval));
+    public static string Settings_IntervalTooltip => Get(nameof(Settings_IntervalTooltip));
     public static string Settings_BenchmarkTooltip => Get(nameof(Settings_BenchmarkTooltip));
     public static string Settings_BenchmarkTitle => Get(nameof(Settings_BenchmarkTitle));
     public static string Settings_BenchmarkFailed => Get(nameof(Settings_BenchmarkFailed));
@@ -100,6 +101,7 @@ public static class Strings
 
     public static string About_Title => Get(nameof(About_Title));
     public static string About_Description => Get(nameof(About_Description));
+    public static string About_MoreInfo => Get(nameof(About_MoreInfo));
     public static string About_SupportText => Get(nameof(About_SupportText));
 
     public static string Monitor_All => Get(nameof(Monitor_All));

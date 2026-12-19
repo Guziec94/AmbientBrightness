@@ -37,7 +37,7 @@ public sealed class CurveEditorControl : Control
     private static readonly Pen BorderPen = new(new SolidColorBrush(Color.FromArgb(120, 128, 128, 128)), 1);
     private static readonly Pen CurvePen = new(AccentBrush, 2.2);
     private static readonly Pen TailPen = new(new SolidColorBrush(Color.FromArgb(140, 0, 120, 212)), 1.6, DashStyle.Dash);
-    private static readonly Pen GuidePen = new(new SolidColorBrush(Color.FromArgb(170, 220, 120, 0)), 1.2, DashStyle.Dot);
+    private static readonly Pen GuidePen = new(CurBrush, 1.2, DashStyle.Dash);
     private static readonly Pen RingPen = new(AccentBrush, 2);
     private static readonly Pen SelectedRingPen = new(SelectedBrush, 2.5);
 
@@ -53,7 +53,6 @@ public sealed class CurveEditorControl : Control
     {
         MinWidth = 360;
         MinHeight = 180;
-        Height = 186;
         Focusable = true;
         Cursor = new Cursor(StandardCursorType.Cross);
         ClipToBounds = true;
@@ -289,7 +288,8 @@ public sealed class CurveEditorControl : Control
         {
             double pct = BrightnessMapper.EvaluateCurve(_points, luma);
             var pt = ToScreen(luma, pct);
-            ctx.DrawLine(GuidePen, new Point(pt.X, r.Top), new Point(pt.X, r.Bottom));
+            ctx.DrawLine(GuidePen, pt, new Point(pt.X, r.Bottom));
+            ctx.DrawLine(GuidePen, pt, new Point(r.Left, pt.Y));
             ctx.DrawEllipse(CurBrush, null, pt, 4, 4);
         }
 

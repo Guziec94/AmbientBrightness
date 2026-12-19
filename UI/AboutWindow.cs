@@ -52,6 +52,12 @@ public sealed class AboutWindow : Window
             return link;
         }
 
+        panel.Children.Add(new TextBlock
+        {
+            Text = Strings.About_MoreInfo,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0),
+        });
         panel.Children.Add(MakeLink(Strings.GitHubUrl));
         panel.Children.Add(new TextBlock
         {

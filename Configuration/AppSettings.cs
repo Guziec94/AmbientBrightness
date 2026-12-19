@@ -7,7 +7,7 @@ public sealed class AppSettings
     public const string AllMonitors = "all";
 
     public bool Enabled { get; set; } = true;
-    public int IntervalSeconds { get; set; } = 15;
+    public double IntervalSeconds { get; set; } = 15;
     public int CameraIndex { get; set; } = 0;
     public string CameraName { get; set; } = "";
     public int CameraWidth { get; set; } = 0;
