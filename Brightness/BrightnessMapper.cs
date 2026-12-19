@@ -15,7 +15,7 @@ public static class BrightnessMapper
                 .ToList();
         }
 
-        return new List<CurvePoint> { new(25, 10), new(140, 100) };
+        return new List<CurvePoint> { new(25, 25), new(230, 75) };
     }
 
     public static List<CurvePoint> GetEffectiveCurve(AppSettings s) => GetEffectiveCurve(s.Curve);

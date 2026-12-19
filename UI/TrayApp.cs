@@ -26,7 +26,10 @@ public sealed class TrayApp : IDisposable
 
     private int _lastCameraIndex;
     private string _lastCameraName = "";
-    private List<(string Id, bool Enabled, List<CurvePoint> Curve)> _activeProfiles = new();
+    private readonly object _monitorsLock = new();
+    private List<MonitorOption> _cachedMonitors = new();
+    private bool _monitorsInitialized;
+    private List<(string Id, string DisplayName, bool Enabled, List<CurvePoint> Curve)> _activeProfiles = new();
     private readonly Dictionary<string, int> _lastAppliedByMonitor = new(StringComparer.Ordinal);
     private double? _smoothed;
     private int _lastAppliedSummary = -1;
@@ -42,7 +45,6 @@ public sealed class TrayApp : IDisposable
     {
         _desktop = desktop;
         _s = settings;
-        RefreshActiveProfiles();
 
         _autoItem = new NativeMenuItem(Strings.Settings_AutoAdjust)
         {
@@ -101,6 +103,36 @@ public sealed class TrayApp : IDisposable
         _lightService = new AmbientLightService(_s, () => _s.Enabled);
         _lightService.Measured += OnLightMeasured;
         _lightService.Start();
+
+        _ = RefreshActiveProfilesAsync(reloadMonitors: true);
+
+        if (OperatingSystem.IsLinux())
+            Dispatcher.UIThread.Post(() => _ = EnsureLinuxI2cPermissionsAsync(), DispatcherPriority.Background);
+    }
+
+    private async Task EnsureLinuxI2cPermissionsAsync()
+    {
+        if (_disposed) return;
+
+        bool needsSetup = await Task.Run(LinuxI2cPermissions.NeedsPermissionSetup);
+        if (!needsSetup || _disposed) return;
+
+        bool confirmed = await DialogWindow.ConfirmAsync(
+            _window,
+            Strings.LinuxI2c_Title,
+            Strings.LinuxI2c_Prompt,
+            _icon);
+
+        if (!confirmed || _disposed) return;
+
+        bool ok = await Task.Run(LinuxI2cPermissions.TryGrantAccess);
+        if (_disposed) return;
+
+        await DialogWindow.ShowInfoAsync(
+            _window,
+            Strings.LinuxI2c_Title,
+            ok ? Strings.LinuxI2c_Success : Strings.LinuxI2c_Failed,
+            _icon);
     }
 
     private void OnLightMeasured(double? raw)
@@ -141,6 +173,9 @@ public sealed class TrayApp : IDisposable
             _smoothed = _smoothed is null ? raw : _smoothed * (1 - w) + raw * w;
 
             int hysteresis = Math.Clamp(_s.Hysteresis, 0, 20);
+            if (!_monitorsInitialized)
+                await RefreshActiveProfilesAsync(reloadMonitors: true);
+
             var enabledProfiles = _activeProfiles.Where(p => p.Enabled).ToList();
             if (enabledProfiles.Count == 0)
             {
@@ -148,8 +183,8 @@ public sealed class TrayApp : IDisposable
                 return;
             }
 
-            var appliedPercents = new List<int>(enabledProfiles.Count);
-            foreach (var (id, _, curve) in enabledProfiles)
+            var appliedEntries = new List<(string DisplayName, int? Percent)>(enabledProfiles.Count);
+            foreach (var (id, displayName, _, curve) in enabledProfiles)
             {
                 int target = (int)Math.Round(BrightnessMapper.EvaluateCurve(curve, _smoothed.Value));
                 bool hasLast = _lastAppliedByMonitor.TryGetValue(id, out int last);
@@ -165,14 +200,28 @@ public sealed class TrayApp : IDisposable
                     }
                 }
 
-                appliedPercents.Add(hasLast ? last : target);
+                appliedEntries.Add((displayName, hasLast ? last : null));
             }
 
-            _lastAppliedSummary = appliedPercents[0];
-            if (appliedPercents.Count == 1)
-                SetTip(Strings.Tray_StatusTip(_smoothed.Value, appliedPercents[0]));
+            if (appliedEntries.FirstOrDefault(e => e.Percent.HasValue).Percent is { } summary)
+                _lastAppliedSummary = summary;
+
+            if (appliedEntries.Count == 1)
+            {
+                var entry = appliedEntries[0];
+                SetTip(entry.Percent is { } pct
+                    ? Strings.Tray_StatusTip(_smoothed.Value, pct)
+                    : $"{_smoothed.Value:F0}/255 → –");
+            }
             else
-                SetTip($"{_smoothed:F0}/255 → {string.Join(" / ", appliedPercents.Select(p => $"{p}%"))}");
+            {
+                SetTip(string.Join('\n', appliedEntries.Select(e =>
+                {
+                    string shortName = ShortenMonitorName(e.DisplayName);
+                    string val = e.Percent is { } pct ? $"{pct}%" : "–";
+                    return $"{shortName}: {_smoothed.Value:F0}/255 → {val}";
+                })));
+            }
         }
         finally
         {
@@ -200,7 +249,10 @@ public sealed class TrayApp : IDisposable
                 _autoItem.IsChecked = _s.Enabled;
                 UpdateTrayIcon();
                 RefreshMenuStrings();
-                RefreshActiveProfiles();
+                if (reloadWindow)
+                    _ = RefreshActiveProfilesAsync(reloadMonitors: true);
+                else
+                    RebuildActiveProfiles();
                 bool cameraChanged = _lastCameraIndex != _s.CameraIndex || !string.Equals(_lastCameraName, _s.CameraName, StringComparison.OrdinalIgnoreCase);
                 if (cameraChanged)
                 {
@@ -219,6 +271,11 @@ public sealed class TrayApp : IDisposable
                     Dispatcher.UIThread.Post(ShowSettings);
                 }
             }, _icon);
+            win.MonitorsLoaded += monitors =>
+            {
+                if (_disposed) return;
+                SetCachedMonitors(monitors);
+            };
             win.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_window, win))
@@ -234,16 +291,50 @@ public sealed class TrayApp : IDisposable
         }
     }
 
-    private void RefreshActiveProfiles()
+    private void SetCachedMonitors(List<MonitorOption> monitors)
     {
-        var monitors = BrightnessController.ListIndividualMonitors();
-        _activeProfiles = monitors
+        lock (_monitorsLock)
+        {
+            _cachedMonitors = monitors;
+            _monitorsInitialized = true;
+        }
+        RebuildActiveProfiles();
+    }
+
+    private void RebuildActiveProfiles()
+    {
+        List<MonitorOption> snapshot;
+        lock (_monitorsLock)
+            snapshot = _cachedMonitors.ToList();
+
+        _activeProfiles = snapshot
             .Select(m =>
             {
                 var profile = _s.GetMonitorProfile(m.Id);
-                return (m.Id, profile.Enabled, BrightnessMapper.GetEffectiveCurve(profile.Curve));
+                return (m.Id, m.DisplayName, profile.Enabled, BrightnessMapper.GetEffectiveCurve(profile.Curve));
             })
             .ToList();
+    }
+
+    private async Task RefreshActiveProfilesAsync(bool reloadMonitors)
+    {
+        if (reloadMonitors || !_monitorsInitialized)
+        {
+            var monitors = await Task.Run(BrightnessController.ListIndividualMonitors);
+            if (_disposed) return;
+            SetCachedMonitors(monitors);
+            return;
+        }
+
+        RebuildActiveProfiles();
+    }
+
+    internal static string ShortenMonitorName(string name, int maxLength = 12)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return "";
+        string trimmed = name.Trim();
+        if (trimmed.Length <= maxLength) return trimmed;
+        return trimmed[..maxLength].TrimEnd() + "…";
     }
 
     private void RefreshMenuStrings()
@@ -283,7 +374,7 @@ public sealed class TrayApp : IDisposable
 
     private void SetTip(string text)
     {
-        _tray.ToolTipText = text.Length > 120 ? text[..120] : text;
+        _tray.ToolTipText = OperatingSystem.IsWindows() && text.Length > 120 ? text[..120] : text;
     }
 
     private void SetBusyState(bool busy)

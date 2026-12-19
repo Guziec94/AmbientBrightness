@@ -9,9 +9,13 @@ namespace AmbientBrightness.Camera;
 /// </summary>
 public static class CameraLightSensor
 {
-    public static bool CaptureDebug { get; set; }
-    public static bool PreviewActive { get; set; }
-    public static CameraDebugInfo? LastDebugInfo { get; private set; }
+    private static volatile bool _captureDebug;
+    private static volatile bool _previewActive;
+    private static CameraDebugInfo? _lastDebugInfo;
+
+    public static bool CaptureDebug { get => _captureDebug; set => _captureDebug = value; }
+    public static bool PreviewActive { get => _previewActive; set => _previewActive = value; }
+    public static CameraDebugInfo? LastDebugInfo { get => Volatile.Read(ref _lastDebugInfo); private set => Volatile.Write(ref _lastDebugInfo, value); }
 
     private const int ColdWarmupFrames = 4; // pierwsze klatki po otwarciu bywają czarne
 

@@ -15,6 +15,33 @@ public sealed class CameraPreviewService
 {
     private CancellationTokenSource? _cts;
     private Task _task = Task.CompletedTask;
+    private WriteableBitmap? _spareBitmap;
+
+    public void ReturnBitmap(WriteableBitmap bmp)
+    {
+        var previous = Interlocked.Exchange(ref _spareBitmap, bmp);
+        if (previous != null && !ReferenceEquals(previous, bmp))
+            previous.Dispose();
+    }
+
+    private void ClearSpareBitmap()
+    {
+        Interlocked.Exchange(ref _spareBitmap, null)?.Dispose();
+    }
+
+    private WriteableBitmap AcquireBitmap(int width, int height)
+    {
+        var spare = Interlocked.Exchange(ref _spareBitmap, null);
+        if (spare != null && spare.PixelSize.Width == width && spare.PixelSize.Height == height)
+            return spare;
+
+        spare?.Dispose();
+        return new WriteableBitmap(
+            new PixelSize(width, height),
+            new Vector(96, 96),
+            PixelFormat.Bgra8888,
+            AlphaFormat.Opaque);
+    }
 
     public async Task StartAsync(
         int cameraIndex,
@@ -40,6 +67,7 @@ public sealed class CameraPreviewService
         try { await _task; } catch { }
         _cts.Dispose();
         _cts = null;
+        ClearSpareBitmap();
     }
 
     public void StopSync()
@@ -49,6 +77,7 @@ public sealed class CameraPreviewService
         try { _task.Wait(); } catch { }
         _cts.Dispose();
         _cts = null;
+        ClearSpareBitmap();
     }
 
     private void RunLoop(
@@ -206,13 +235,9 @@ public sealed class CameraPreviewService
         }
     }
 
-    private static WriteableBitmap BgraBytesToBitmap(byte[] bgra, int width, int height)
+    private WriteableBitmap BgraBytesToBitmap(byte[] bgra, int width, int height)
     {
-        var bmp = new WriteableBitmap(
-            new PixelSize(width, height),
-            new Vector(96, 96),
-            PixelFormat.Bgra8888,
-            AlphaFormat.Opaque);
+        var bmp = AcquireBitmap(width, height);
 
         using var fb = bmp.Lock();
         int rowBytes = width * 4;
@@ -230,13 +255,9 @@ public sealed class CameraPreviewService
         return bmp;
     }
 
-    private static WriteableBitmap MatBgraToBitmap(Mat bgra, ref byte[] rowBuf)
+    private WriteableBitmap MatBgraToBitmap(Mat bgra, ref byte[] rowBuf)
     {
-        var bmp = new WriteableBitmap(
-            new PixelSize(bgra.Cols, bgra.Rows),
-            new Vector(96, 96),
-            PixelFormat.Bgra8888,
-            AlphaFormat.Opaque);
+        var bmp = AcquireBitmap(bgra.Cols, bgra.Rows);
 
         using var fb = bmp.Lock();
         int rowBytes = bgra.Cols * 4;

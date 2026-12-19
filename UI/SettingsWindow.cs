@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 
 namespace AmbientBrightness.UI;
 
@@ -101,6 +102,14 @@ public sealed class SettingsWindow : Window
     private readonly TextBlock _lblReading = new() { Text = Strings.Settings_ReadingEmpty };
     private readonly CheckBox _chkDebug = new() { Content = Strings.Settings_Debug, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _lblDebug = new() { IsVisible = false, Opacity = 0.72, FontSize = 12, TextWrapping = TextWrapping.Wrap };
+    private readonly Button _btnFixI2cPermissions = new()
+    {
+        Content = Strings.LinuxI2c_FixButton,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Center,
+        Padding = new Thickness(12, 6),
+        IsVisible = OperatingSystem.IsLinux(),
+    };
     private readonly Button _btnAbout = new()
     {
         Content = Strings.Settings_AboutTooltip,
@@ -111,6 +120,11 @@ public sealed class SettingsWindow : Window
 
     private double? _lastMeasured;
     private bool _loading = true;
+    private CancellationTokenSource? _benchmarkCts;
+    private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    private bool _hasPendingSave;
+
+    internal event Action<List<MonitorOption>>? MonitorsLoaded;
 
     public SettingsWindow(AppSettings s, AmbientLightService lightService, Action<bool> onChanged, WindowIcon? icon)
     {
@@ -188,6 +202,8 @@ public sealed class SettingsWindow : Window
         UiHelpers.AddRow(brightnessGrid, 3, Strings.Settings_Camera, camRow, bottomMargin: 0);
         brightnessBody.Children.Add(brightnessGrid);
         leftColumn.Children.Add(UiHelpers.MakeGroup(brightnessBody));
+        UpdateFixI2cButtonState();
+        leftColumn.Children.Add(_btnFixI2cPermissions);
         leftColumn.Children.Add(_btnAbout);
 
         // Kolumna 2: Krzywe monitorów + odczyt bieżących warunków
@@ -248,10 +264,12 @@ public sealed class SettingsWindow : Window
             if (_loading) return;
             try { Autostart.Set(_chkStartup.IsChecked == true); } catch { /* brak dostępu do rejestru */ }
         };
+        _saveTimer.Tick += (_, _) => FlushPendingSave();
+
         _sldInterval.ValueChanged += (_, _) =>
         {
             _lblIntervalValue.Text = FormatInterval(SelectedIntervalSeconds());
-            SaveAndNotify();
+            ScheduleSaveAndNotify();
         };
         _numSmoothing.ValueChanged += (_, _) => SaveAndNotify();
         _numHysteresis.ValueChanged += (_, _) => SaveAndNotify();
@@ -276,6 +294,7 @@ public sealed class SettingsWindow : Window
         _chkDebug.IsCheckedChanged += (_, _) => ToggleDebug();
         _btnBenchmark.Click += async (_, _) => await RunBenchmarkAsync();
         _btnCameraSettings.Click += async (_, _) => await OpenCameraSettingsAsync();
+        _btnFixI2cPermissions.Click += async (_, _) => await FixI2cPermissionsAsync();
         _btnAbout.Click += async (_, _) =>
         {
             var about = new AboutWindow(Icon);
@@ -292,9 +311,13 @@ public sealed class SettingsWindow : Window
         };
         Closed += (_, _) =>
         {
+            _benchmarkCts?.Cancel();
+            FlushPendingSave();
+            _saveTimer.Stop();
             _lightService.Measured -= OnLightMeasured;
             CameraLightSensor.CaptureDebug = false;
         };
+        Opened += async (_, _) => await LoadMonitorsAsync();
     }
 
     private void LoadDevices()
@@ -317,7 +340,40 @@ public sealed class SettingsWindow : Window
             _cmbCamera.SelectedIndex = camIdx >= 0 ? camIdx : 0;
         }
 
-        var monitors = BrightnessController.ListIndividualMonitors();
+        _monitorTabs.Clear();
+        _tabsMonitors.Items.Clear();
+        _tabsMonitors.IsVisible = true;
+        _lblNoMonitors.IsVisible = false;
+        _btnBenchmark.IsEnabled = false;
+    }
+
+    private async Task LoadMonitorsAsync()
+    {
+        var monitors = await Task.Run(BrightnessController.ListIndividualMonitors);
+        if (!IsVisible) return;
+
+        bool prevLoading = _loading;
+        _loading = true;
+        try
+        {
+            PopulateMonitorTabs(monitors);
+        }
+        finally
+        {
+            _loading = prevLoading;
+        }
+
+        MonitorsLoaded?.Invoke(monitors);
+        if (_lastMeasured is { } current)
+        {
+            foreach (var tab in _monitorTabs)
+                tab.Curve.CurrentLuma = current;
+            UpdateReadingLabel();
+        }
+    }
+
+    private void PopulateMonitorTabs(List<MonitorOption> monitors)
+    {
         _monitorTabs.Clear();
         _tabsMonitors.Items.Clear();
 
@@ -341,7 +397,7 @@ public sealed class SettingsWindow : Window
             curve.CurveChanged += () =>
             {
                 UpdateReadingLabel();
-                SaveAndNotify();
+                ScheduleSaveAndNotify();
             };
 
             var chk = new CheckBox
@@ -446,6 +502,41 @@ public sealed class SettingsWindow : Window
         _lblDebug.IsVisible = enabled;
     }
 
+    private void UpdateFixI2cButtonState()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            _btnFixI2cPermissions.IsVisible = false;
+            return;
+        }
+
+        bool hasAccess = LinuxI2cPermissions.HasI2cAccess();
+        _btnFixI2cPermissions.IsVisible = true;
+        _btnFixI2cPermissions.IsEnabled = !hasAccess;
+        ToolTip.SetTip(_btnFixI2cPermissions, hasAccess
+            ? Strings.LinuxI2c_FixButtonTooltipOk
+            : Strings.LinuxI2c_FixButtonTooltipMissing);
+    }
+
+    private async Task FixI2cPermissionsAsync()
+    {
+        bool confirmed = await DialogWindow.ConfirmAsync(
+            this,
+            Strings.LinuxI2c_Title,
+            Strings.LinuxI2c_Prompt,
+            Icon);
+        if (!confirmed) return;
+
+        _btnFixI2cPermissions.IsEnabled = false;
+        bool ok = await Task.Run(LinuxI2cPermissions.TryGrantAccess);
+        await DialogWindow.ShowInfoAsync(
+            this,
+            Strings.LinuxI2c_Title,
+            ok ? Strings.LinuxI2c_Success : Strings.LinuxI2c_Failed,
+            Icon);
+        UpdateFixI2cButtonState();
+    }
+
     private void UpdateDebugLabel()
     {
         _lblDebug.Text = CameraLightSensor.LastDebugInfo?.ToDisplayText()
@@ -454,30 +545,64 @@ public sealed class SettingsWindow : Window
 
     private async Task RunBenchmarkAsync()
     {
-        int idx = _tabsMonitors.SelectedIndex;
-        var tab = idx >= 0 && idx < _monitorTabs.Count ? _monitorTabs[idx] : _monitorTabs.FirstOrDefault();
-        if (tab == null) return;
+        if (_monitorTabs.Count == 0 || BrightnessController.BenchmarkActive || _benchmarkCts != null)
+            return;
 
+        bool confirmed = await DialogWindow.ConfirmAsync(
+            this,
+            Strings.Settings_BenchmarkTitle,
+            Strings.Settings_BenchmarkWarning,
+            Icon);
+        if (!confirmed || !IsVisible || _monitorTabs.Count == 0 || BrightnessController.BenchmarkActive || _benchmarkCts != null)
+            return;
+
+        var tabs = _monitorTabs.ToList();
+        var cts = new CancellationTokenSource();
+        _benchmarkCts = cts;
         _btnBenchmark.IsEnabled = false;
         try
         {
-            var res = await Task.Run(() => BrightnessController.RunBenchmark(tab.Id));
-            if (!IsVisible) return;
+            var results = new List<(string DisplayName, BrightnessBenchmarkResult Result)>(tabs.Count);
+            foreach (var tab in tabs)
+            {
+                if (cts.IsCancellationRequested || !IsVisible) return;
+                var res = await Task.Run(() => BrightnessController.RunBenchmark(tab.Id, cts.Token));
+                if (cts.IsCancellationRequested || !IsVisible) return;
+                results.Add((tab.DisplayName, res));
+            }
 
-            if (!res.Success)
+            var successful = results.Where(r => r.Result.Success).ToList();
+            if (successful.Count == 0)
             {
                 await DialogWindow.ShowInfoAsync(this, Strings.Settings_BenchmarkTitle, Strings.Settings_BenchmarkFailed, Icon);
                 return;
             }
 
-            string msg = Strings.Settings_BenchmarkResult(
-                tab.DisplayName, res.AvgMs, res.MaxMs, res.VerifiedSteps, res.TotalSteps, res.RecommendedIntervalSeconds);
+            var slowest = successful.MaxBy(r => r.Result.MaxMs);
+            string msg;
+            if (results.Count == 1)
+            {
+                var res = slowest.Result;
+                msg = Strings.Settings_BenchmarkResult(
+                    slowest.DisplayName, res.AvgMs, res.MaxMs, res.VerifiedSteps, res.TotalSteps, res.RecommendedIntervalSeconds);
+            }
+            else
+            {
+                string lines = string.Join('\n', results.Select(r => r.Result.Success
+                    ? Strings.Settings_BenchmarkLineOk(r.DisplayName, r.Result.AvgMs, r.Result.MaxMs, r.Result.VerifiedSteps, r.Result.TotalSteps)
+                    : Strings.Settings_BenchmarkLineFailed(r.DisplayName)));
+                msg = Strings.Settings_BenchmarkSummaryAll(lines, slowest.DisplayName, slowest.Result.RecommendedIntervalSeconds);
+            }
+
             bool apply = await DialogWindow.ConfirmAsync(this, Strings.Settings_BenchmarkTitle, msg, Icon);
             if (apply)
-                _sldInterval.Value = FindNearestIntervalIndex(res.RecommendedIntervalSeconds);
+                _sldInterval.Value = FindNearestIntervalIndex(slowest.Result.RecommendedIntervalSeconds);
         }
         finally
         {
+            if (ReferenceEquals(_benchmarkCts, cts))
+                _benchmarkCts = null;
+            cts.Dispose();
             if (IsVisible && _monitorTabs.Count > 0)
                 _btnBenchmark.IsEnabled = true;
         }
@@ -541,9 +666,27 @@ public sealed class SettingsWindow : Window
 
     internal void ForceClose() => Close();
 
+    private void ScheduleSaveAndNotify()
+    {
+        if (_loading) return;
+        _hasPendingSave = true;
+        _saveTimer.Stop();
+        _saveTimer.Start();
+    }
+
+    private void FlushPendingSave()
+    {
+        if (!_hasPendingSave) return;
+        _hasPendingSave = false;
+        _saveTimer.Stop();
+        SaveAndNotify();
+    }
+
     private void SaveAndNotify(bool reloadWindow = false)
     {
         if (_loading) return;
+        _hasPendingSave = false;
+        _saveTimer.Stop();
 
         _s.Enabled = _chkAuto.IsChecked == true;
         _s.IntervalSeconds = SelectedIntervalSeconds();

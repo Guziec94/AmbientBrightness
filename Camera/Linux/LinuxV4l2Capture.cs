@@ -12,6 +12,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
 {
     private const int O_RDWR = 2;
     private const int O_NONBLOCK = 0x800;
+    private const int O_CLOEXEC = 0x80000;
     private const int PROT_READ = 1;
     private const int PROT_WRITE = 2;
     private const int MAP_SHARED = 1;
@@ -116,7 +117,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
     public static LinuxV4l2Capture? Open(int cameraIndex, int width, int height, int fps)
     {
         string path = $"/dev/video{cameraIndex}";
-        int fd = open(path, O_RDWR | O_NONBLOCK);
+        int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) return null;
 
         var cap = new LinuxV4l2Capture
@@ -410,7 +411,13 @@ internal sealed class LinuxV4l2Capture : IDisposable
         int maxLen = (int)_buffers[bufIndex].Length;
         int used = (int)BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(8, 4));
         bytesUsed = used > 0 && used <= maxLen ? used : maxLen;
-        return bytesUsed > 0;
+        if (bytesUsed <= 0)
+        {
+            RequeueBuffer(bufIndex);
+            bufIndex = -1;
+            return false;
+        }
+        return true;
     }
 
     private void RequeueBuffer(int bufIndex)
@@ -617,7 +624,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
     public static Dictionary<(int W, int H), HashSet<int>> ListResolutions(int cameraIndex)
     {
         var result = new Dictionary<(int W, int H), HashSet<int>>();
-        int fd = open($"/dev/video{cameraIndex}", O_RDWR | O_NONBLOCK);
+        int fd = open($"/dev/video{cameraIndex}", O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) return result;
 
         try
@@ -682,7 +689,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
     public static CameraExposureRange? GetExposureRange(int cameraIndex)
     {
-        int fd = open($"/dev/video{cameraIndex}", O_RDWR | O_NONBLOCK);
+        int fd = open($"/dev/video{cameraIndex}", O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) return null;
 
         try

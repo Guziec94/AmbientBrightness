@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using AmbientBrightness.Resources;
 using Avalonia;
 using Avalonia.Controls;
@@ -36,21 +35,12 @@ public sealed class AboutWindow : Window
             TextWrapping = TextWrapping.Wrap,
         });
 
-        static HyperlinkButton MakeLink(string url)
+        static HyperlinkButton MakeLink(string url) => new()
         {
-            var link = new HyperlinkButton
-            {
-                Content = url,
-                NavigateUri = new Uri(url),
-                Padding = new Thickness(0),
-            };
-            link.Click += (_, _) =>
-            {
-                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-                catch { /* brak domyślnej przeglądarki */ }
-            };
-            return link;
-        }
+            Content = url,
+            NavigateUri = new Uri(url),
+            Padding = new Thickness(0),
+        };
 
         panel.Children.Add(new TextBlock
         {

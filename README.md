@@ -13,7 +13,7 @@ Latest release: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBr
 - .NET 8 SDK
 - Camera (USB / built-in)
 - **Windows 10/11**: WMI (built-in display) or DDC/CI enabled in the monitor OSD (external monitors).
-- **Linux**: `/sys/class/backlight/*` (built-in display; falls back to `systemd-logind` D-Bus `SetBrightness` when direct write is denied — works out of the box without root or udev rules), `ddcutil` (external monitors, optional), `v4l-utils` (`v4l2-ctl`, optional fallback for listing resolutions/FPS).
+- **Linux**: `/sys/class/backlight/*` (built-in display; falls back to `systemd-logind` D-Bus `SetBrightness` when direct write is denied — works out of the box without root or udev rules), **KDE Plasma 6 `org.kde.ScreenBrightness` D-Bus** (external monitors out of the box; for real hardware DDC/CI in OSD instead of software dimming, `/dev/i2c-*` RW access via the `i2c` group is needed — the app checks and offers automatic setup via `pkexec`), `ddcutil` (external monitors fallback on non-KDE desktops, optional), `v4l-utils` (`v4l2-ctl`, optional fallback for listing resolutions/FPS).
 
 ## Running
     dotnet run -c Release
@@ -27,15 +27,15 @@ Linux:
 
 ## Features
 - **Tray (Avalonia 12 `TrayIcon`)**: sun icon (gold = active, gray = paused or camera busy).
-  Context menu: `Automatic adjustment` (synced with Settings), `Camera busy — details…` (when unavailable), `Set brightness now`, `Settings…`, `About…`, `Exit`. Left-click opens settings. Linux tooltips work via StatusNotifierItem on KDE Plasma.
-- **Two-column Settings window**: left column holds appearance/language, adjustment parameters, and a full-width `About` button at the bottom; right column holds the per-monitor curve tabs and a live reading card of equal total height.
+  Context menu: `Automatic adjustment` (synced with Settings), `Camera busy — details…` (when unavailable), `Set brightness now`, `Settings…`, `About…`, `Exit`. Left-click opens settings. Linux tooltips work via StatusNotifierItem on KDE Plasma; with 2+ active monitors, the tooltip becomes multi-line with shortened display names (max 12 chars + `…`).
+- **Two-column Settings window**: left column holds appearance/language, adjustment parameters, Linux `Fix DDC/CI permissions (I2C)` button (hidden on Windows, disabled when already configured), and a full-width `About` button at the bottom; right column holds the asynchronously loaded per-monitor curve tabs and a live reading card of equal total height.
 - **Appearance and language**: language switch (`Polski` / `English`, `.resx` resources), theme (`System` / `Light` / `Dark` with live preview), and `Start with system` (Windows registry or `~/.config/autostart/ambientbrightness.desktop` on Linux).
-- **Camera selection and multi-monitor**: camera saved by name with index fallback; each detected monitor gets its own tab with a `Control this display's brightness` checkbox and a framed curve editor.
-- **Adjustment parameters**: `Measurement interval (s)` slider (`0 s`–`5 min`, non-linear steps, with tooltip), `Smoothing (EMA)` (`0.05–1.00`, with tooltip), `Hysteresis (%)` (`0–20`, with tooltip).
+- **Camera selection and multi-monitor**: camera saved by name with index fallback; each detected monitor gets its own tab with a `Control this display's brightness` checkbox and a framed curve editor (default curve: `25→25%`, `230→75%`).
+- **Adjustment parameters**: `Measurement interval (s)` slider (`0 s`–`5 min`, non-linear steps, with tooltip), all-monitor **speed benchmark (`⚡`)** (shows a photosensitive epilepsy warning before starting, supports cancellation via `Esc`/close, tests all displays sequentially, lists results, and recommends an interval based on the slowest one), `Smoothing (EMA)` (`0.05–1.00`, with tooltip), `Hysteresis (%)` (`0–20`, with tooltip).
 - **Curve editor (per monitor tab)**: axis descriptions and shortcuts in a tooltip over the chart. X axis = camera brightness (`0–255`), Y axis = monitor brightness (`0–100%`). Dashed guide lines run from the current reading point to both axes. LMB selects/drags/adds a point, RMB or `Delete`/`Backspace` removes it (min. 2). Selected point (orange) can be nudged with arrow keys (`±1`, `Shift` `±5`). Stable sorting preserves selection when `Luma` values match.
-- **Camera settings (`⚙`)**: resolutions and supported FPS (DirectShow `IAMStreamConfig` on Windows / native V4L2 `ioctl` on Linux, with `v4l2-ctl` fallback), and optional live preview (off by default) with a border, loading indicator, and actual FPS.
+- **Camera settings (`⚙`)**: resolutions and supported FPS (DirectShow `IAMStreamConfig` on Windows / native V4L2 `ioctl` on Linux, with `v4l2-ctl` fallback), and optional live preview (off by default) with a border, loading indicator, actual FPS, pooled `WriteableBitmap` buffers, and stale-frame dropping.
 - **Live `Reading test` section**: powered by the shared `AmbientLightService` (updates automatically at the selected interval without interrupting brightness control), showing the result (`Result: … / 255 → …%`) and a `Debug` checkbox with camera parameters.
-- **Instant saving and shortcuts**: every change in Settings is saved and applied immediately (no `Save` button; changing the language reloads the window). Turning off `Automatic adjustment` stops `AmbientLightService` and releases the camera immediately. `About` (with version number, repository link, and PayPal link) sits at the bottom of the left column, and `Esc` closes any window.
+- **Instant saving and shortcuts**: changes in Settings are saved atomically (`settings.json.tmp` → `settings.json`) and applied immediately (continuous curve/slider drags are debounced by `200 ms` and flushed on close; changing the language reloads the window). Turning off `Automatic adjustment` stops `AmbientLightService` and releases the camera immediately. `About` (with version number, repository link, and PayPal link) sits at the bottom of the left column, and `Esc` closes any window.
 - **Busy camera handling**: when another app (e.g. Teams) uses the camera, the last brightness is kept, the icon turns gray, and on Windows 11 the context menu offers to open multi-app camera sharing settings.
 
 Settings are stored in `%APPDATA%\AmbientBrightness\settings.json` (Windows) or `~/.config/AmbientBrightness/settings.json` (Linux).
@@ -46,18 +46,20 @@ Settings are stored in `%APPDATA%\AmbientBrightness\settings.json` (Windows) or 
 - Live preview stays in native auto-exposure mode (no hardware register writes), while measurements temporarily lock default/midpoint exposure and gain and restore the previous settings when the capture handle is released — giving steady readings in bright light without leaving other apps dark.
 - EMA smoothing + configurable hysteresis prevent brightness flickering.
 - Brightness backends:
-  - Windows: WMI (laptop), DDC/CI via `dxva2.dll` (external monitors — requires DDC/CI enabled in monitor OSD).
-  - Linux: `/sys/class/backlight/*` with `systemd-logind` D-Bus (`busctl`/`gdbus`) fallback (laptop), `ddcutil` VCP `0x10` (external monitors, with cached display list).
+  - Windows: WMI (laptop), DDC/CI via `dxva2.dll` (external monitors — requires DDC/CI enabled in monitor OSD; caches `(min, max)` ranges per monitor).
+  - Linux: `/sys/class/backlight/*` with `systemd-logind` D-Bus (`busctl`/`gdbus`) fallback (laptop), KDE Plasma 6 `org.kde.ScreenBrightness` D-Bus (external monitors with stable label-based IDs and hardware `/dev/i2c-*` VCP `0x10` benchmark polling matched via DRM EDID when permissions allow), and `ddcutil` VCP `0x10` fallback (non-KDE external monitors, with cached display list).
+- Linux I2C permissions: if an external monitor is connected and `/dev/i2c-*` lacks RW permissions, the app prompts at startup (and via Settings) to grant them using `pkexec` (`i2c` group + udev rule + `udevadm reload/trigger`). If declined, dimming continues using the existing KDE fallback.
 
 ## Tests
     dotnet run --project tests/AmbientBrightness.Tests/AmbientBrightness.Tests.csproj
 
-Lightweight test suite (zero extra NuGet dependencies) covering `BrightnessMapper`, `AppSettings` monitor profile migration, and `LinuxV4l2Interop` / `LinuxDdcBackend` parsers.
+Lightweight test suite (zero extra NuGet dependencies) covering `BrightnessMapper`, `AppSettings` monitor profile migration, `CameraPlatform.NormalizeLuma`, `LinuxV4l2Interop`, `LinuxDdcBackend`, `KdeScreenBrightnessBackend`, `LinuxI2cDdcReader` (DDC/CI reply & EDID), `LinuxI2cPermissions`, and `TrayApp.ShortenMonitorName`.
 
 ## Known limitations
 - Some camera drivers do not report exposure/gain values in auto mode — in that case, raw frame luminance is used as fallback.
 - Enabling multi-app camera sharing in Windows 11 allows using the camera alongside Teams, but may limit available resolutions (e.g. only `1280×720`).
-- Linux native V4L2 capture and `systemd-logind` backlight control have been tested on Kubuntu 26.10 (KDE Plasma / Wayland); `ddcutil` external monitor control has not yet been tested on physical hardware.
+- Linux native V4L2 capture, `systemd-logind` backlight control, and external monitor control via KDE Plasma 6 `org.kde.ScreenBrightness` + `libddcutil5` (`/dev/i2c-*`) have been tested on Kubuntu 26.10 (KDE Plasma / Wayland, DELL S3422DWG); standalone `ddcutil` CLI fallback has not yet been tested on physical hardware.
+- After granting `i2c` group permissions on Linux, a logout/login (or reboot) is required so the user session and KDE PowerDevil pick up hardware DDC/CI.
 
 ## Project structure
 - `App.axaml` / `App.axaml.cs` / `Program.cs` — Avalonia app entry point (`FluentTheme`, theme, language).
@@ -71,9 +73,9 @@ Lightweight test suite (zero extra NuGet dependencies) covering `BrightnessMappe
 - `Brightness/`:
   - shared: `BrightnessMapper`, `IBrightnessBackend`, `MonitorOption`, `BrightnessController`.
   - `Windows/` — `WmiBrightnessBackend`, `DdcBrightnessBackend`, `MonitorNative`.
-  - `Linux/` — `LinuxBacklightBackend`, `LinuxDdcBackend`.
+  - `Linux/` — `LinuxBacklightBackend`, `KdeScreenBrightnessBackend`, `LinuxDdcBackend`, `LinuxI2cDdcReader`, `LinuxI2cPermissions`.
 - `UI/` — tray (`TrayApp`), icon (`TrayIconFactory`), shared layout helpers (`UiHelpers`), curve editor (`CurveEditorControl`), windows (`SettingsWindow`, `CameraSettingsWindow`, `AboutWindow`, `DialogWindow`).
-- `tests/AmbientBrightness.Tests/` — unit tests for curve mapping, profile migration, and Linux parsers.
+- `tests/AmbientBrightness.Tests/` — unit tests for curve mapping, profile migration, tooltip formatting, and Linux backends/parsers.
 
 ## Support
 Like the app? [Buy me a coffee on PayPal](https://www.paypal.com/paypalme/Guziec94)

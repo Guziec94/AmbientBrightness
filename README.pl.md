@@ -13,7 +13,7 @@ Najnowsze wydanie: [GitHub Releases (latest)](https://github.com/Guziec94/Ambien
 - .NET 8 SDK
 - Kamera (USB / wbudowana)
 - **Windows 10/11**: WMI (ekran wbudowany) lub DDC/CI w OSD monitora (monitory zewnętrzne).
-- **Linux**: `/sys/class/backlight/*` (ekran wbudowany; przy braku uprawnień zapisu automatyczny fallback na `systemd-logind` D-Bus `SetBrightness` — działa *out of the box* bez roota i reguł udev), `ddcutil` (monitory zewnętrzne, opcjonalne), `v4l-utils` (`v4l2-ctl`, opcjonalny fallback do listy rozdzielczości/FPS).
+- **Linux**: `/sys/class/backlight/*` (ekran wbudowany; przy braku uprawnień zapisu automatyczny fallback na `systemd-logind` D-Bus `SetBrightness` — działa *out of the box* bez roota i reguł udev), **KDE Plasma 6 `org.kde.ScreenBrightness` D-Bus** (monitory zewnętrzne *out of the box*; do sprzętowego DDC/CI w OSD zamiast ściemniania programowego wymagane są uprawnienia RW do `/dev/i2c-*` w grupie `i2c` — aplikacja sama je sprawdza i proponuje konfigurację przez `pkexec`), `ddcutil` (fallback dla monitorów zewnętrznych poza KDE, opcjonalne), `v4l-utils` (`v4l2-ctl`, opcjonalny fallback do listy rozdzielczości/FPS).
 
 ## Uruchomienie
     dotnet run -c Release
@@ -27,15 +27,15 @@ Linux:
 
 ## Funkcje
 - **Tray (Avalonia 12 `TrayIcon`)**: ikona słońca (złota = aktywna, szara = wyłączona lub kamera zajęta).
-  Menu PPM: `Automatyczna regulacja` (zsynchronizowana z ustawieniami), `Kamera zajęta — szczegóły…` (gdy niedostępna), `Ustaw jasność teraz`, `Ustawienia…`, `O programie…`, `Zakończ`. Kliknięcie otwiera ustawienia. Tooltip na Linuxie działa przez StatusNotifierItem w KDE Plasma.
-- **Dwukolumnowe okno ustawień**: lewa kolumna zawiera wygląd/język, parametry regulacji oraz przycisk `O programie` na dole; prawa kolumna zawiera zakładki monitorów z krzywą oraz kartę bieżącego odczytu (wyrównana wysokość obu kolumn).
+  Menu PPM: `Automatyczna regulacja` (zsynchronizowana z ustawieniami), `Kamera zajęta — szczegóły…` (gdy niedostępna), `Ustaw jasność teraz`, `Ustawienia…`, `O programie…`, `Zakończ`. Kliknięcie otwiera ustawienia. Tooltip na Linuxie działa przez StatusNotifierItem w KDE Plasma; przy 2+ aktywnych monitorach jest wieloliniowy ze skróconymi nazwami wyświetlaczy (maks. 12 znaków + `…`).
+- **Dwukolumnowe okno ustawień**: lewa kolumna zawiera wygląd/język, parametry regulacji, przycisk `Napraw uprawnienia DDC/CI (I2C)` na Linuxie (ukryty na Windowsie, wyszarzony gdy uprawnienia są już aktywne) oraz przycisk `O programie` na dole; prawa kolumna zawiera ładowane asynchronicznie zakładki monitorów z krzywą oraz kartę bieżącego odczytu (wyrównana wysokość obu kolumn).
 - **Wygląd i język**: wybór języka (`Polski` / `English`, zasoby `.resx`), motywu (`System` / `Jasny` / `Ciemny` z podglądem na żywo) oraz opcja `Uruchamiaj z systemem` (rejestr Windows lub `~/.config/autostart/ambientbrightness.desktop` na Linuxie).
-- **Wybór kamery i wiele monitorów**: kamera zapamiętywana po nazwie z fallbackiem do indeksu; każdy wykryty monitor ma własną zakładkę z checkboxem `Kontroluj jasność tego wyświetlacza` oraz osobną krzywą w ramce.
-- **Parametry regulacji**: suwak `Interwał pomiaru (s)` (`0 s`–`5 min`, nieliniowa skala, z tooltipem), `Wygładzanie (EMA)` (`0.05–1.00`, z tooltipem), `Histereza (%)` (`0–20`, z tooltipem).
+- **Wybór kamery i wiele monitorów**: kamera zapamiętywana po nazwie z fallbackiem do indeksu; każdy wykryty monitor ma własną zakładkę z checkboxem `Kontroluj jasność tego wyświetlacza` oraz osobną krzywą w ramce (domyślna krzywa: `25→25%`, `230→75%`).
+- **Parametry regulacji**: suwak `Interwał pomiaru (s)` (`0 s`–`5 min`, nieliniowa skala, z tooltipem), **benchmark szybkości wszystkich monitorów (`⚡`)** (z ostrzeżeniem o epilepsji przed startem, anulowaniem przez `Esc`/zamknięcie okna, listą wyników wszystkich ekranów i doborem interwału pod najwolniejszy), `Wygładzanie (EMA)` (`0.05–1.00`, z tooltipem), `Histereza (%)` (`0–20`, z tooltipem).
 - **Edytor krzywej (na zakładkę monitora)**: opis osi i skrótów w tooltipie na wykresie. Oś X = jasność z kamery (`0–255`), oś Y = jasność monitora (`0–100%`). Od punktu aktualnego odczytu biegną przerywane linie pomocnicze do obu osi. LPM zaznacza/przesuwa/dodaje punkt, PPM lub `Delete`/`Backspace` usuwa (min. 2). Zaznaczony punkt (pomarańczowy) można precyzyjnie przesuwać strzałkami (`±1`, z `Shift` `±5`). Stabilne sortowanie zachowuje zaznaczenie przy równym `Luma`.
-- **Ustawienia kamery (`⚙`)**: rozdzielczości i obsługiwane FPS (DirectShow `IAMStreamConfig` na Windows / natywne `ioctl` V4L2 na Linuxie z fallbackiem na `v4l2-ctl`) oraz opcjonalny podgląd na żywo (domyślnie wyłączony) z ramką, wskaźnikiem ładowania i rzeczywistym FPS.
+- **Ustawienia kamery (`⚙`)**: rozdzielczości i obsługiwane FPS (DirectShow `IAMStreamConfig` na Windows / natywne `ioctl` V4L2 na Linuxie z fallbackiem na `v4l2-ctl`) oraz opcjonalny podgląd na żywo (domyślnie wyłączony) z ramką, wskaźnikiem ładowania, rzeczywistym FPS, pulą buforów `WriteableBitmap` i porzucaniem zaległych klatek.
 - **Sekcja `Test odczytu` na żywo**: zasilana wspólnym serwisem `AmbientLightService` (odświeża się automatycznie według wybranego interwału bez przerywania sterowania jasnością ekranu), wyświetla wynik (`Wynik: … / 255 → …%`) oraz checkbox `Debug` z parametrami kamery.
-- **Natychmiastowy zapis i skróty**: każda zmiana w ustawieniach zapisuje się i działa od razu (brak przycisku `Zapisz`; zmiana języka przeładowuje okno). Wyłączenie `Automatyczna regulacja` zatrzymuje `AmbientLightService` i natychmiast zwalnia kamerę. Przycisk `O programie` (z numerem wersji, linkiem do repozytorium i PayPal) znajduje się na dole lewej kolumny, a `Esc` zamyka każde okno.
+- **Natychmiastowy zapis i skróty**: zmiany w ustawieniach zapisują się atomowo (`settings.json.tmp` → `settings.json`) i działają od razu (przeciąganie krzywej/suwaka ma debounce `200 ms` z natychmiastowym zrzutem przy zamknięciu okna; zmiana języka przeładowuje okno). Wyłączenie `Automatyczna regulacja` zatrzymuje `AmbientLightService` i natychmiast zwalnia kamerę. Przycisk `O programie` (z numerem wersji, linkiem do repozytorium i PayPal) znajduje się na dole lewej kolumny, a `Esc` zamyka każde okno.
 - **Obsługa zajętej kamery**: gdy inna aplikacja (np. Teams) używa kamery, utrzymywana jest ostatnia jasność, ikona szarzeje, a na Windows 11 w menu PPM pojawia się propozycja otwarcia ustawień współdzielenia kamery.
 
 Ustawienia zapisują się w `%APPDATA%\AmbientBrightness\settings.json` (Windows) lub `~/.config/AmbientBrightness/settings.json` (Linux).
@@ -46,18 +46,20 @@ Ustawienia zapisują się w `%APPDATA%\AmbientBrightness\settings.json` (Windows
 - Podgląd na żywo pozostaje w natywnym trybie auto-ekspozycji (bez zapisu do rejestrów sprzętowych), natomiast pomiar na czas odczytu chwilowo blokuje domyślne/środkowe wartości ekspozycji i wzmocnienia (`gain`), a po zwolnieniu uchwytu przywraca poprzednie ustawienia — daje to stabilny pomiar w pełnym słońcu bez psucia obrazu w innych aplikacjach.
 - Wygładzanie (EMA) + konfigurowalna histereza, żeby jasność nie „pływała”.
 - Backendy jasności:
-  - Windows: WMI (laptop), DDC/CI przez `dxva2.dll` (monitory zewnętrzne — wymaga włączonego DDC/CI w OSD monitora).
-  - Linux: `/sys/class/backlight/*` z fallbackiem na `systemd-logind` D-Bus (`busctl`/`gdbus`, laptop), `ddcutil` VCP `0x10` (monitory zewnętrzne, z cache listy wyświetlaczy).
+  - Windows: WMI (laptop), DDC/CI przez `dxva2.dll` (monitory zewnętrzne — wymaga włączonego DDC/CI w OSD monitora; zakresy `(min, max)` są buforowane per monitor).
+  - Linux: `/sys/class/backlight/*` z fallbackiem na `systemd-logind` D-Bus (`busctl`/`gdbus`, laptop), KDE Plasma 6 `org.kde.ScreenBrightness` D-Bus (monitory zewnętrzne ze stabilnymi ID opartymi o nazwę i sprzętowym pomiarem VCP `0x10` po `/dev/i2c-*` dopasowanym przez DRM EDID w benchmarku), oraz fallback `ddcutil` VCP `0x10` (monitory zewnętrzne poza KDE, z cache listy wyświetlaczy).
+- Uprawnienia I2C na Linuxie: gdy wykryto monitor zewnętrzny i brakuje uprawnień RW do `/dev/i2c-*`, aplikacja pyta przy starcie (oraz przez przycisk w ustawieniach) o ich nadanie przez `pkexec` (grupa `i2c` + reguła udev + `udevadm reload/trigger`). Przy odmowie regulacja nadal działa w dotychczasowym trybie KDE.
 
 ## Testy
     dotnet run --project tests/AmbientBrightness.Tests/AmbientBrightness.Tests.csproj
 
-Lekki zestaw testów (bez dodatkowych zależności NuGet) sprawdzający `BrightnessMapper`, migrację profili monitorów w `AppSettings` oraz parsery `LinuxV4l2Interop` i `LinuxDdcBackend`.
+Lekki zestaw testów (bez dodatkowych zależności NuGet) sprawdzający `BrightnessMapper`, migrację profili monitorów w `AppSettings`, `CameraPlatform.NormalizeLuma`, `LinuxV4l2Interop`, `LinuxDdcBackend`, `KdeScreenBrightnessBackend`, `LinuxI2cDdcReader` (odpowiedzi DDC/CI i EDID), `LinuxI2cPermissions` oraz `TrayApp.ShortenMonitorName`.
 
 ## Znane ograniczenia
 - Część sterowników nie udostępnia bieżącej ekspozycji / wzmocnienia w trybie auto — w takim przypadku używana jest surowa luminancja klatki.
 - Włączenie „Współdzielenia kamery wielu aplikacjom” w Windows 11 pozwala używać kamery równolegle z Teams, ale może ograniczyć wybór rozdzielczości (np. tylko `1280×720`).
-- Natywne przechwytywanie V4L2 oraz sterowanie podświetleniem przez `systemd-logind` na Linuxie zostały przetestowane na Kubuntu 26.10 (KDE Plasma / Wayland); obsługa monitorów zewnętrznych przez `ddcutil` nie była jeszcze testowana na fizycznym sprzęcie.
+- Natywne przechwytywanie V4L2, sterowanie podświetleniem przez `systemd-logind` oraz sterowanie monitorem zewnętrznym przez KDE Plasma 6 `org.kde.ScreenBrightness` + `libddcutil5` (`/dev/i2c-*`) zostały przetestowane na Kubuntu 26.10 (KDE Plasma / Wayland, DELL S3422DWG); samodzielny fallback przez CLI `ddcutil` nie był jeszcze testowany na fizycznym sprzęcie.
+- Po nadaniu uprawnień do grupy `i2c` na Linuxie wymagane jest wylogowanie/ponowne zalogowanie (lub restart), aby sesja i KDE PowerDevil zaczęły używać sprzętowego DDC/CI.
 
 ## Struktura projektu
 - `App.axaml` / `App.axaml.cs` / `Program.cs` — start aplikacji Avalonia (`FluentTheme`, motyw, język).
@@ -71,9 +73,9 @@ Lekki zestaw testów (bez dodatkowych zależności NuGet) sprawdzający `Brightn
 - `Brightness/`:
   - wspólne: `BrightnessMapper`, `IBrightnessBackend`, `MonitorOption`, `BrightnessController`.
   - `Windows/` — `WmiBrightnessBackend`, `DdcBrightnessBackend`, `MonitorNative`.
-  - `Linux/` — `LinuxBacklightBackend`, `LinuxDdcBackend`.
+  - `Linux/` — `LinuxBacklightBackend`, `KdeScreenBrightnessBackend`, `LinuxDdcBackend`, `LinuxI2cDdcReader`, `LinuxI2cPermissions`.
 - `UI/` — tray (`TrayApp`), ikona (`TrayIconFactory`), wspólne helpery layoutu (`UiHelpers`), edytor krzywej (`CurveEditorControl`), okna (`SettingsWindow`, `CameraSettingsWindow`, `AboutWindow`, `DialogWindow`).
-- `tests/AmbientBrightness.Tests/` — testy jednostkowe mapowania krzywej i parserów Linux.
+- `tests/AmbientBrightness.Tests/` — testy jednostkowe mapowania krzywej, migracji profili, tooltipa oraz backendów/parserów Linux.
 
 ## Wsparcie
 Spodobała się aplikacja? [Postaw mi kawę na PayPal](https://www.paypal.com/paypalme/Guziec94)

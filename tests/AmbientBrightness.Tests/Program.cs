@@ -2,6 +2,7 @@ using AmbientBrightness.Brightness;
 using AmbientBrightness.Camera;
 using AmbientBrightness.Configuration;
 using AmbientBrightness.Resources;
+using AmbientBrightness.UI;
 
 int passed = 0;
 
@@ -16,7 +17,7 @@ void Check(bool condition, string name)
 {
     var s = new AppSettings { Curve = new List<CurvePoint>() };
     var def = BrightnessMapper.GetEffectiveCurve(s);
-    Check(def.Count == 2 && def[0] == new CurvePoint(25, 10) && def[1] == new CurvePoint(140, 100),
+    Check(def.Count == 2 && def[0] == new CurvePoint(25, 25) && def[1] == new CurvePoint(230, 75),
         "GetEffectiveCurve falls back to default 2-point curve");
 
     var unsorted = new AppSettings
@@ -92,7 +93,7 @@ void Check(bool condition, string name)
         Curve = new List<CurvePoint> { new(50, 50) }
     };
     var fallback = legacyShortCurve.GetMonitorProfile("ddc:Z#0");
-    Check(fallback.Curve.Count == 2 && fallback.Curve[0] == new CurvePoint(25, 10) && fallback.Curve[1] == new CurvePoint(140, 100),
+    Check(fallback.Curve.Count == 2 && fallback.Curve[0] == new CurvePoint(25, 25) && fallback.Curve[1] == new CurvePoint(230, 75),
         "GetMonitorProfile falls back to default 2-point curve when legacy curve has < 2 points");
 }
 
@@ -166,6 +167,91 @@ void Check(bool condition, string name)
         "ParseVcpBrightness ignores other VCP features");
 }
 
+// ---------- KdeScreenBrightnessBackend ----------
+{
+    var names = KdeScreenBrightnessBackend.ParseDisplayNames("as 2 \"display1\" \"display2\"");
+    Check(names.Count == 2 && names[0] == "display1" && names[1] == "display2",
+        "ParseDisplayNames parses busctl DisplaysDBusNames array");
+    Check(KdeScreenBrightnessBackend.ParseDisplayNames("as 0").Count == 0,
+        "ParseDisplayNames returns empty list for empty array");
+
+    const string introspectExternal = """
+        NAME                      TYPE     SIGNATURE RESULT/VALUE              FLAGS
+        .SetBrightness            method   iu        -                         -
+        .Brightness               property i         7500                      emits-change
+        .IsInternal               property b         false                     emits-change
+        .Label                    property s         "Dell Inc. DELL S3422DWG" emits-change
+        .MaxBrightness            property i         10000                     emits-change
+        """;
+    var extProps = KdeScreenBrightnessBackend.ParseDisplayProperties(introspectExternal);
+    Check(extProps.Label == "Dell Inc. DELL S3422DWG" && extProps.IsInternal == false &&
+          extProps.Brightness == 7500 && extProps.MaxBrightness == 10000,
+        "ParseDisplayProperties parses external display properties");
+
+    const string introspectInternal = """
+        .Brightness               property i         4000              emits-change
+        .IsInternal               property b         true              emits-change
+        .Label                    property s         "Wbudowany ekran" emits-change
+        .MaxBrightness            property i         10000             emits-change
+        """;
+    var intProps = KdeScreenBrightnessBackend.ParseDisplayProperties(introspectInternal);
+    Check(intProps.IsInternal == true && intProps.Label == "Wbudowany ekran",
+        "ParseDisplayProperties parses internal display flag and label");
+
+    var usedKeys = new HashSet<string>(StringComparer.Ordinal);
+    Check(KdeScreenBrightnessBackend.BuildStableKey("Dell Inc. DELL S3422DWG", "display0", usedKeys) == "Dell_Inc._DELL_S3422DWG",
+        "BuildStableKey sanitizes monitor label");
+    Check(KdeScreenBrightnessBackend.BuildStableKey("Dell Inc. DELL S3422DWG", "display1", usedKeys) == "Dell_Inc._DELL_S3422DWG#2",
+        "BuildStableKey deduplicates identical monitor labels");
+    Check(KdeScreenBrightnessBackend.BuildStableKey("", "display2", usedKeys) == "display2",
+        "BuildStableKey falls back to dbus name when label is empty");
+}
+
+// ---------- LinuxI2cDdcReader.ParseVcpBrightnessResponse ----------
+{
+    byte[] dellReply = { 0x6E, 0x88, 0x02, 0x00, 0x10, 0x00, 0x00, 0x64, 0x00, 0x0D, 0xCD, 0x6E };
+    Check(LinuxI2cDdcReader.ParseVcpBrightnessResponse(dellReply) == 13,
+        "ParseVcpBrightnessResponse parses real Dell VCP 0x10 reply");
+
+    byte[] badChecksum = (byte[])dellReply.Clone();
+    badChecksum[10] ^= 0xFF;
+    Check(LinuxI2cDdcReader.ParseVcpBrightnessResponse(badChecksum) is null,
+        "ParseVcpBrightnessResponse rejects invalid checksum");
+
+    byte[] wrongFeature = { 0x6E, 0x88, 0x02, 0x00, 0x12, 0x00, 0x00, 0x64, 0x00, 0x32, 0xF0, 0x6E };
+    Check(LinuxI2cDdcReader.ParseVcpBrightnessResponse(wrongFeature) is null,
+        "ParseVcpBrightnessResponse ignores non-0x10 feature");
+
+    byte[] edid = new byte[128];
+    edid[90] = 0x00; edid[91] = 0x00; edid[92] = 0x00; edid[93] = 0xFC; edid[94] = 0x00;
+    byte[] modelBytes = System.Text.Encoding.ASCII.GetBytes("DELL S3422DWG");
+    Array.Copy(modelBytes, 0, edid, 95, modelBytes.Length);
+    Check(LinuxI2cDdcReader.ParseEdidModelName(edid) == "DELL S3422DWG",
+        "ParseEdidModelName extracts 0xFC monitor name descriptor");
+    Check(LinuxI2cDdcReader.ParseEdidModelName(new byte[64]) is null,
+        "ParseEdidModelName returns null for truncated EDID");
+    Check(LinuxI2cDdcReader.DoesEdidMatchMonitor("DELL S3422DWG", "kde:Dell_Inc._DELL_S3422DWG"),
+        "DoesEdidMatchMonitor matches sanitized KDE monitor ID");
+    Check(!LinuxI2cDdcReader.DoesEdidMatchMonitor("DELL S3422DWG", "kde:LG_Electronics_27GL850"),
+        "DoesEdidMatchMonitor rejects non-matching monitor ID");
+}
+
+// ---------- LinuxI2cPermissions ----------
+{
+    Check(LinuxI2cPermissions.IsExternalConnectorName("card1-HDMI-A-1"),
+        "IsExternalConnectorName detects HDMI connector");
+    Check(LinuxI2cPermissions.IsExternalConnectorName("card1-DP-2"),
+        "IsExternalConnectorName detects DisplayPort connector");
+    Check(!LinuxI2cPermissions.IsExternalConnectorName("card1-eDP-1"),
+        "IsExternalConnectorName excludes internal eDP connector");
+    Check(!LinuxI2cPermissions.IsExternalConnectorName("card0-LVDS-1"),
+        "IsExternalConnectorName excludes internal LVDS connector");
+    Check(LinuxI2cPermissions.IsValidUserName("tbraczynski"),
+        "IsValidUserName accepts standard username");
+    Check(!LinuxI2cPermissions.IsValidUserName("foo; rm -rf /"),
+        "IsValidUserName rejects unsafe characters");
+}
+
 // ---------- CameraPlatform.NormalizeLuma ----------
 {
     static bool Near(double a, double b) => Math.Abs(a - b) < 0.001;
@@ -182,6 +268,20 @@ void Check(bool condition, string name)
         "NormalizeLuma handles Windows log2 exposure brighter than reference");
     Check(Near(CameraPlatform.NormalizeLuma(85, -1, -1), 85),
         "NormalizeLuma falls back to raw luma when exposure/gain unavailable");
+}
+
+// ---------- TrayApp.ShortenMonitorName ----------
+{
+    Check(TrayApp.ShortenMonitorName("DELL") == "DELL",
+        "ShortenMonitorName keeps short names unchanged");
+    Check(TrayApp.ShortenMonitorName("Dell Inc. DELL S3422DWG") == "Dell Inc. DE…",
+        "ShortenMonitorName truncates long names to 12 chars with ellipsis");
+    Check(TrayApp.ShortenMonitorName("Ekran wbudowany (intel_backlight)") == "Ekran wbudow…",
+        "ShortenMonitorName truncates built-in label with ellipsis");
+    Check(TrayApp.ShortenMonitorName("123456789012") == "123456789012",
+        "ShortenMonitorName keeps exact 12-char name without ellipsis");
+    Check(TrayApp.ShortenMonitorName("   ") == "",
+        "ShortenMonitorName returns empty string for whitespace");
 }
 
 Console.WriteLine($"\nALL {passed} CHECKS PASSED.");

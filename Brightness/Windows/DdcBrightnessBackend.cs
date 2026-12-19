@@ -10,20 +10,29 @@ public sealed class DdcBrightnessBackend : IBrightnessBackend
 {
     public string Prefix => "ddc:";
 
+    private readonly object _rangeLock = new();
+    private Dictionary<string, (uint Min, uint Max)> _cachedRanges = new(StringComparer.Ordinal);
+
     public IEnumerable<MonitorOption> ListMonitors()
     {
         var result = new List<MonitorOption>();
+        var ranges = new Dictionary<string, (uint Min, uint Max)>(StringComparer.Ordinal);
         ForEachDdcMonitor((deviceName, i, m) =>
         {
             if (!MonitorNative.GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out _, out uint max) || max <= min)
                 return;
 
+            string key = $"{deviceName}#{i}";
+            ranges[key] = (min, max);
+
             string desc = string.IsNullOrWhiteSpace(m.szPhysicalMonitorDescription)
                 ? Strings.Monitor_External
                 : m.szPhysicalMonitorDescription.Trim();
             string suffix = string.IsNullOrEmpty(deviceName) ? "" : $" ({deviceName})";
-            result.Add(new MonitorOption($"{Prefix}{deviceName}#{i}", $"{desc}{suffix}"));
+            result.Add(new MonitorOption($"{Prefix}{key}", $"{desc}{suffix}"));
         });
+        lock (_rangeLock)
+            _cachedRanges = ranges;
         return result;
     }
 
@@ -32,14 +41,39 @@ public sealed class DdcBrightnessBackend : IBrightnessBackend
         int count = 0;
         ForEachDdcMonitor((deviceName, i, m) =>
         {
-            if (targetKey != null && !string.Equals($"{deviceName}#{i}", targetKey, StringComparison.Ordinal))
+            string key = $"{deviceName}#{i}";
+            if (targetKey != null && !string.Equals(key, targetKey, StringComparison.Ordinal))
                 return;
 
-            if (!MonitorNative.GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out _, out uint max) || max <= min)
-                return;
+            uint min = 0, max = 0;
+            bool hasCached;
+            lock (_rangeLock)
+            {
+                if (_cachedRanges.TryGetValue(key, out var cached) && cached.Max > cached.Min)
+                {
+                    min = cached.Min;
+                    max = cached.Max;
+                    hasCached = true;
+                }
+                else
+                {
+                    hasCached = false;
+                }
+            }
+            if (!hasCached)
+            {
+                if (!MonitorNative.GetMonitorBrightness(m.hPhysicalMonitor, out min, out _, out max) || max <= min)
+                    return;
+                lock (_rangeLock)
+                    _cachedRanges[key] = (min, max);
+            }
 
             uint value = (uint)Math.Round(min + (max - min) * percent / 100.0);
-            if (MonitorNative.SetMonitorBrightness(m.hPhysicalMonitor, value)) count++;
+            if (MonitorNative.SetMonitorBrightness(m.hPhysicalMonitor, value))
+                count++;
+            else
+                lock (_rangeLock)
+                    _cachedRanges.Remove(key);
         });
         return count;
     }
@@ -49,12 +83,15 @@ public sealed class DdcBrightnessBackend : IBrightnessBackend
         int? result = null;
         ForEachDdcMonitor((deviceName, i, m) =>
         {
-            if (result != null || !string.Equals($"{deviceName}#{i}", targetKey, StringComparison.Ordinal))
+            string key = $"{deviceName}#{i}";
+            if (result != null || !string.Equals(key, targetKey, StringComparison.Ordinal))
                 return;
 
             if (!MonitorNative.GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out uint cur, out uint max) || max <= min)
                 return;
 
+            lock (_rangeLock)
+                _cachedRanges[key] = (min, max);
             result = (int)Math.Round((cur - min) * 100.0 / (max - min));
         });
         return result;

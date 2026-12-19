@@ -50,15 +50,27 @@ You can try enabling "Allow multiple apps to use camera at the same time" in Win
   <data name="Settings_Interval" xml:space="preserve"><value>Measurement interval (s)</value></data>
   <data name="Settings_IntervalTooltip" xml:space="preserve"><value>Delay between consecutive ambient light measurements.
 • 0–1 s: camera stays active continuously (lowest latency, LED stays on).
-• &gt; 1 s: camera turns on only for the moment of reading.</value></data>
-  <data name="Settings_BenchmarkTooltip" xml:space="preserve"><value>Test monitor brightness response speed (suggests minimum interval)</value></data>
+• &gt; 1 s: camera turns on only for the moment of reading.
+• With multiple monitors, run the benchmark (⚡) — it tests all displays and picks an interval based on the slowest one.</value></data>
+  <data name="Settings_BenchmarkTooltip" xml:space="preserve"><value>Test brightness response speed of all monitors (suggests minimum interval based on the slowest)</value></data>
   <data name="Settings_BenchmarkTitle" xml:space="preserve"><value>Monitor speed test</value></data>
+  <data name="Settings_BenchmarkWarning" xml:space="preserve"><value>Warning — photosensitive epilepsy notice:
+During the test, the brightness of all detected monitors will change rapidly (several flashes per screen).
+
+Continue with the test?</value></data>
   <data name="Settings_BenchmarkFailed" xml:space="preserve"><value>Could not change monitor brightness during the test.</value></data>
   <data name="Settings_BenchmarkResult" xml:space="preserve"><value>Monitor: {0}
 Average time: {1:F0} ms  |  Max: {2:F0} ms
 Verified steps: {3}/{4}
 
 Recommended minimum interval: {5} s.
+Apply this value?</value></data>
+  <data name="Settings_BenchmarkLineOk" xml:space="preserve"><value>• {0}: avg. {1:F0} ms  |  max {2:F0} ms  ({3}/{4})</value></data>
+  <data name="Settings_BenchmarkLineFailed" xml:space="preserve"><value>• {0}: could not change brightness</value></data>
+  <data name="Settings_BenchmarkSummaryAll" xml:space="preserve"><value>{0}
+
+Slowest monitor: {1}
+Recommended minimum interval: {2} s.
 Apply this value?</value></data>
   <data name="Settings_Smoothing" xml:space="preserve"><value>Smoothing (EMA)</value></data>
   <data name="Settings_SmoothingTooltip" xml:space="preserve"><value>Averaging factor for consecutive readings (0.05–1.00).
@@ -91,7 +103,7 @@ Apply this value?</value></data>
   <data name="Settings_ReadingUnavailable" xml:space="preserve"><value>Result: camera unavailable</value></data>
   <data name="Settings_ReadingValue" xml:space="preserve"><value>Result: {0:F0} / 255 → {1:F0}%</value></data>
   <data name="Settings_Debug" xml:space="preserve"><value>Debug</value></data>
-  <data name="Settings_DebugNoData" xml:space="preserve"><value>No data — take a measurement.</value></data>
+  <data name="Settings_DebugNoData" xml:space="preserve"><value>No data — waiting for a reading…</value></data>
   <data name="Settings_NoCameras" xml:space="preserve"><value>No cameras detected</value></data>
   <data name="Settings_AboutTooltip" xml:space="preserve"><value>About</value></data>
 
@@ -120,6 +132,18 @@ Apply this value?</value></data>
   <data name="Monitor_All" xml:space="preserve"><value>All monitors</value></data>
   <data name="Monitor_Builtin" xml:space="preserve"><value>Built-in display</value></data>
   <data name="Monitor_External" xml:space="preserve"><value>External monitor</value></data>
+
+  <data name="LinuxI2c_Title" xml:space="preserve"><value>External monitor permissions (DDC/CI)</value></data>
+  <data name="LinuxI2c_Prompt" xml:space="preserve"><value>An external monitor was detected, but your account does not have read/write permissions for /dev/i2c-*. Without them, brightness control may fall back to software dimming (without changing the monitor OSD brightness).
+
+Do you want to grant permissions automatically now? (an administrator password prompt will appear)</value></data>
+  <data name="LinuxI2c_Success" xml:space="preserve"><value>Permissions have been granted (i2c group and udev rules).
+
+Please log out and log back in (or reboot) so the system and KDE PowerDevil start using hardware DDC/CI.</value></data>
+  <data name="LinuxI2c_Failed" xml:space="preserve"><value>Failed to grant permissions (cancelled or pkexec unavailable). You can configure them manually by adding your account to the i2c group and reloading udev rules.</value></data>
+  <data name="LinuxI2c_FixButton" xml:space="preserve"><value>Fix DDC/CI permissions (I2C)</value></data>
+  <data name="LinuxI2c_FixButtonTooltipMissing" xml:space="preserve"><value>Grants RW access to /dev/i2c-* (i2c group and udev rules) via pkexec</value></data>
+  <data name="LinuxI2c_FixButtonTooltipOk" xml:space="preserve"><value>Permissions for /dev/i2c-* are already configured</value></data>
 
   <data name="Camera_FallbackName" xml:space="preserve"><value>Camera {0}</value></data>
   <data name="Camera_DebugModeOpen" xml:space="preserve"><value>open</value></data>

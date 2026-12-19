@@ -16,7 +16,7 @@ public static class BrightnessController
         if (OperatingSystem.IsWindows())
             return new IBrightnessBackend[] { new WmiBrightnessBackend(), new DdcBrightnessBackend() };
         if (OperatingSystem.IsLinux())
-            return new IBrightnessBackend[] { new LinuxBacklightBackend(), new LinuxDdcBackend() };
+            return new IBrightnessBackend[] { new LinuxBacklightBackend(), new KdeScreenBrightnessBackend(), new LinuxDdcBackend() };
         return Array.Empty<IBrightnessBackend>();
     }
 
@@ -35,8 +35,18 @@ public static class BrightnessController
     public static List<MonitorOption> ListIndividualMonitors()
     {
         var result = new List<MonitorOption>();
+        bool hasKdeExternal = false;
         foreach (var backend in Backends)
-            result.AddRange(backend.ListMonitors());
+        {
+            // Gdy KDE PowerDevil udostępnia już monitory zewnętrzne, pomijamy ddcutil (brak duplikatów i szybszy start).
+            if (hasKdeExternal && backend is LinuxDdcBackend)
+                continue;
+
+            var monitors = backend.ListMonitors().ToList();
+            if (backend is KdeScreenBrightnessBackend && monitors.Count > 0)
+                hasKdeExternal = true;
+            result.AddRange(monitors);
+        }
         return result;
     }
 
@@ -74,13 +84,29 @@ public static class BrightnessController
     /// Mierzy czas ustawienia i potwierdzenia zmiany jasności monitora (3 kroki),
     /// następnie przywraca oryginalną wartość i proponuje minimalny interwał.
     /// </summary>
-    public static BrightnessBenchmarkResult RunBenchmark(string monitorId)
+    public static BrightnessBenchmarkResult RunBenchmark(string monitorId, CancellationToken ct = default)
     {
+        if (BenchmarkActive || ct.IsCancellationRequested)
+            return new BrightnessBenchmarkResult(false, 0, 0, 0, 0, 3);
+
         const int steps = 3;
         const int stepTimeoutMs = 5000;
-        const int pollDelayMs = 25;
 
-        int? original = GetBrightness(monitorId);
+        // Dla monitorów KDE z uprawnieniami do /dev/i2c-* właściwość D-Bus w PowerDevil jest buforowana
+        // i aktualizuje się natychmiast po SetBrightness (zanim zapisze się fizyczne DDC/CI).
+        // Jeśli mamy dostęp do I2C, odczytujemy rzeczywisty VCP 0x10 prosto z monitora.
+        string? i2cBus = OperatingSystem.IsLinux()
+                         && monitorId.StartsWith("kde:", StringComparison.Ordinal)
+                         && LinuxI2cPermissions.HasI2cAccess()
+            ? LinuxI2cDdcReader.FindBrightnessBus(monitorId)
+            : null;
+
+        int pollDelayMs = i2cBus != null ? 100 : 25;
+        int? ReadBrightness() => i2cBus != null
+            ? LinuxI2cDdcReader.ReadVcpBrightness(i2cBus)
+            : GetBrightness(monitorId);
+
+        int? original = ReadBrightness() ?? GetBrightness(monitorId);
         int baseVal = original ?? 50;
         int altVal = baseVal >= 50 ? Math.Max(0, baseVal - 20) : Math.Min(100, baseVal + 20);
         int[] targets = { altVal, baseVal, altVal };
@@ -94,22 +120,28 @@ public static class BrightnessController
             var sw = new Stopwatch();
             foreach (int target in targets)
             {
+                if (ct.IsCancellationRequested)
+                    return new BrightnessBenchmarkResult(false, 0, 0, 0, verified, steps);
+
                 sw.Restart();
                 if (Apply(target, monitorId) <= 0)
                     return new BrightnessBenchmarkResult(false, 0, 0, 0, verified, steps);
 
                 bool matched = false;
-                while (sw.ElapsedMilliseconds < stepTimeoutMs)
+                while (sw.ElapsedMilliseconds < stepTimeoutMs && !ct.IsCancellationRequested)
                 {
-                    int? cur = GetBrightness(monitorId);
+                    int? cur = ReadBrightness();
                     if (cur is { } v && Math.Abs(v - target) <= 1)
                     {
                         matched = true;
                         break;
                     }
-                    Thread.Sleep(pollDelayMs);
+                    if (ct.WaitHandle.WaitOne(pollDelayMs))
+                        break;
                 }
                 sw.Stop();
+                if (ct.IsCancellationRequested)
+                    return new BrightnessBenchmarkResult(false, 0, 0, 0, verified, steps);
                 if (matched) verified++;
                 timings.Add(sw.Elapsed.TotalMilliseconds);
             }

@@ -18,7 +18,7 @@ public sealed class AppSettings
     public string Language { get; set; } = "pl";  // "pl" | "en"
 
     /// <summary>Punkty krzywej (legacy fallback gdy MonitorProfiles nie zawiera danego monitora).</summary>
-    public List<CurvePoint> Curve { get; set; } = new() { new(25, 10), new(140, 100) };
+    public List<CurvePoint> Curve { get; set; } = new() { new(25, 25), new(230, 75) };
 
     /// <summary>Ustawienia (aktywacja + krzywa) per identyfikator monitora.</summary>
     public Dictionary<string, MonitorProfile> MonitorProfiles { get; set; } = new(StringComparer.Ordinal);
@@ -38,7 +38,7 @@ public sealed class AppSettings
             Enabled = enabled,
             Curve = Curve is { Count: >= 2 }
                 ? new List<CurvePoint>(Curve)
-                : new List<CurvePoint> { new(25, 10), new(140, 100) },
+                : new List<CurvePoint> { new(25, 25), new(230, 75) },
         };
     }
 
@@ -72,7 +72,10 @@ public sealed class AppSettings
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOpts));
+            string json = JsonSerializer.Serialize(this, JsonOpts);
+            string tmpPath = FilePath + ".tmp";
+            File.WriteAllText(tmpPath, json);
+            File.Move(tmpPath, FilePath, overwrite: true);
         }
         catch { /* brak uprawnień itp. - ignorujemy */ }
     }

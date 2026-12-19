@@ -13,15 +13,22 @@ public sealed class AmbientLightService : IDisposable
     private readonly AppSettings _s;
     private readonly Func<bool> _shouldMeasure;
     private readonly CancellationTokenSource _cts = new();
-    private CancellationTokenSource _delayCts = new();
+    private readonly object _stateLock = new();
+    private CancellationTokenSource? _activeDelayCts;
+    private bool _wakePending;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private int _resolvedCameraIndex;
-    private bool _cameraDirty;
+    private int _cameraDirty;
     private bool _started;
-    private bool _disposed;
+    private volatile bool _disposed;
+    private double? _lastValue;
 
-    public double? LastValue { get; private set; }
+    public double? LastValue
+    {
+        get { lock (_stateLock) return _lastValue; }
+        private set { lock (_stateLock) _lastValue = value; }
+    }
     public event Action<double?>? Measured;
 
     public AmbientLightService(AppSettings settings, Func<bool> shouldMeasure)
@@ -40,17 +47,25 @@ public sealed class AmbientLightService : IDisposable
 
     public void Wake()
     {
-        if (_disposed) return;
-        var old = _delayCts;
-        _delayCts = new CancellationTokenSource();
-        old.Cancel();
-        old.Dispose();
+        lock (_stateLock)
+        {
+            if (_disposed) return;
+            if (_activeDelayCts is { } active)
+            {
+                try { active.Cancel(); }
+                catch (ObjectDisposedException) { }
+            }
+            else
+            {
+                _wakePending = true;
+            }
+        }
     }
 
     public void NotifySettingsChanged(bool cameraChanged)
     {
         if (cameraChanged)
-            _cameraDirty = true;
+            Interlocked.Exchange(ref _cameraDirty, 1);
         Wake();
     }
 
@@ -62,6 +77,8 @@ public sealed class AmbientLightService : IDisposable
         await _gate.WaitAsync();
         try
         {
+            if (_disposed || CameraLightSensor.PreviewActive || BrightnessController.BenchmarkActive)
+                return null;
             return await MeasureInternalAsync(keepOpen: _s.IntervalSeconds <= 1.0);
         }
         finally
@@ -124,8 +141,7 @@ public sealed class AmbientLightService : IDisposable
 
     private async Task<double?> MeasureInternalAsync(bool keepOpen)
     {
-        bool reResolve = _cameraDirty;
-        _cameraDirty = false;
+        bool reResolve = Interlocked.Exchange(ref _cameraDirty, 0) != 0;
 
         double? raw = await Task.Run(() =>
         {
@@ -136,7 +152,7 @@ public sealed class AmbientLightService : IDisposable
 
         if (raw is null)
         {
-            _resolvedCameraIndex = CameraPlatform.ResolveCameraIndex(_s.CameraName, _s.CameraIndex);
+            _resolvedCameraIndex = await Task.Run(() => CameraPlatform.ResolveCameraIndex(_s.CameraName, _s.CameraIndex));
         }
 
         LastValue = raw;
@@ -145,20 +161,49 @@ public sealed class AmbientLightService : IDisposable
 
     private async Task DelayInterruptibleAsync(TimeSpan delay)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token, _delayCts.Token);
-        try { await Task.Delay(delay, linked.Token); }
+        CancellationTokenSource delayCts;
+        lock (_stateLock)
+        {
+            if (_disposed || _cts.IsCancellationRequested) return;
+            if (_wakePending)
+            {
+                _wakePending = false;
+                return;
+            }
+            delayCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            _activeDelayCts = delayCts;
+        }
+
+        try
+        {
+            await Task.Delay(delay, delayCts.Token);
+        }
         catch (OperationCanceledException) when (!_cts.IsCancellationRequested) { }
+        finally
+        {
+            lock (_stateLock)
+            {
+                if (ReferenceEquals(_activeDelayCts, delayCts))
+                    _activeDelayCts = null;
+                delayCts.Dispose();
+            }
+        }
     }
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _cts.Cancel();
-        _delayCts.Cancel();
+        lock (_stateLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _cts.Cancel();
+            if (_activeDelayCts is { } active)
+            {
+                try { active.Cancel(); }
+                catch (ObjectDisposedException) { }
+            }
+        }
+
         Task.Run(CameraLightSensor.Release).Wait(500);
-        _delayCts.Dispose();
-        _cts.Dispose();
-        _gate.Dispose();
     }
 }

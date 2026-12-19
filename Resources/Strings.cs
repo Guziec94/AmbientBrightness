@@ -54,9 +54,16 @@ public static class Strings
     public static string Settings_IntervalTooltip => Get(nameof(Settings_IntervalTooltip));
     public static string Settings_BenchmarkTooltip => Get(nameof(Settings_BenchmarkTooltip));
     public static string Settings_BenchmarkTitle => Get(nameof(Settings_BenchmarkTitle));
+    public static string Settings_BenchmarkWarning => Get(nameof(Settings_BenchmarkWarning));
     public static string Settings_BenchmarkFailed => Get(nameof(Settings_BenchmarkFailed));
     public static string Settings_BenchmarkResult(string monitor, double avgMs, double maxMs, int verified, int total, int recommended) =>
         Format(nameof(Settings_BenchmarkResult), monitor, avgMs, maxMs, verified, total, recommended);
+    public static string Settings_BenchmarkLineOk(string monitor, double avgMs, double maxMs, int verified, int total) =>
+        Format(nameof(Settings_BenchmarkLineOk), monitor, avgMs, maxMs, verified, total);
+    public static string Settings_BenchmarkLineFailed(string monitor) =>
+        Format(nameof(Settings_BenchmarkLineFailed), monitor);
+    public static string Settings_BenchmarkSummaryAll(string details, string slowestMonitor, int recommended) =>
+        Format(nameof(Settings_BenchmarkSummaryAll), details, slowestMonitor, recommended);
     public static string Settings_Smoothing => Get(nameof(Settings_Smoothing));
     public static string Settings_SmoothingTooltip => Get(nameof(Settings_SmoothingTooltip));
     public static string Settings_Hysteresis => Get(nameof(Settings_Hysteresis));
@@ -107,6 +114,14 @@ public static class Strings
     public static string Monitor_All => Get(nameof(Monitor_All));
     public static string Monitor_Builtin => Get(nameof(Monitor_Builtin));
     public static string Monitor_External => Get(nameof(Monitor_External));
+
+    public static string LinuxI2c_Title => Get(nameof(LinuxI2c_Title));
+    public static string LinuxI2c_Prompt => Get(nameof(LinuxI2c_Prompt));
+    public static string LinuxI2c_Success => Get(nameof(LinuxI2c_Success));
+    public static string LinuxI2c_Failed => Get(nameof(LinuxI2c_Failed));
+    public static string LinuxI2c_FixButton => Get(nameof(LinuxI2c_FixButton));
+    public static string LinuxI2c_FixButtonTooltipMissing => Get(nameof(LinuxI2c_FixButtonTooltipMissing));
+    public static string LinuxI2c_FixButtonTooltipOk => Get(nameof(LinuxI2c_FixButtonTooltipOk));
 
     public static string Camera_FallbackName(int index) => Format(nameof(Camera_FallbackName), index);
     public static string Camera_DebugModeOpen => Get(nameof(Camera_DebugModeOpen));

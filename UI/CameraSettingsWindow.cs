@@ -53,6 +53,7 @@ public sealed class CameraSettingsWindow : Window
 
     private List<CameraResolution> _resolutions = new();
     private int _previewGen;
+    private int _previewFramePending;
     private bool _ready;
     private bool _syncing;
     private bool _saved;
@@ -195,20 +196,34 @@ public sealed class CameraSettingsWindow : Window
             fps,
             (bmp, fw, fh, shownFps) =>
             {
+                if (Interlocked.CompareExchange(ref _previewFramePending, 1, 0) != 0)
+                {
+                    _previewService.ReturnBitmap(bmp);
+                    return;
+                }
+
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (gen != _previewGen || _chkPreview.IsChecked != true || !IsVisible)
+                    try
                     {
-                        bmp.Dispose();
-                        return;
+                        if (gen != _previewGen || _chkPreview.IsChecked != true || !IsVisible)
+                        {
+                            _previewService.ReturnBitmap(bmp);
+                            return;
+                        }
+                        _previewLoader.IsVisible = false;
+                        var old = _previewImage.Source as WriteableBitmap;
+                        _previewImage.Source = bmp;
+                        if (old != null && !ReferenceEquals(old, bmp))
+                            _previewService.ReturnBitmap(old);
+                        _lblPreviewInfo.Text = shownFps > 0
+                            ? Strings.CameraSettings_PreviewInfoFps(fw, fh, shownFps)
+                            : Strings.CameraSettings_PreviewInfo(fw, fh);
                     }
-                    _previewLoader.IsVisible = false;
-                    var old = _previewImage.Source as Bitmap;
-                    _previewImage.Source = bmp;
-                    old?.Dispose();
-                    _lblPreviewInfo.Text = shownFps > 0
-                        ? Strings.CameraSettings_PreviewInfoFps(fw, fh, shownFps)
-                        : Strings.CameraSettings_PreviewInfo(fw, fh);
+                    finally
+                    {
+                        Interlocked.Exchange(ref _previewFramePending, 0);
+                    }
                 });
             },
             status => Dispatcher.UIThread.Post(() =>

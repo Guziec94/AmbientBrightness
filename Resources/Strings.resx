@@ -50,15 +50,27 @@ Możesz spróbować włączyć opcję „Współdzielenie kamery wielu aplikacjo
   <data name="Settings_Interval" xml:space="preserve"><value>Interwał pomiaru (s)</value></data>
   <data name="Settings_IntervalTooltip" xml:space="preserve"><value>Odstęp między kolejnymi pomiarami jasności otoczenia.
 • 0–1 s: kamera pozostaje cały czas aktywna (najmniejsze opóźnienia, dioda stale świeci).
-• &gt; 1 s: kamera włącza się tylko na moment odczytu.</value></data>
-  <data name="Settings_BenchmarkTooltip" xml:space="preserve"><value>Test szybkości zmiany jasności monitora (proponuje minimalny interwał)</value></data>
-  <data name="Settings_BenchmarkTitle" xml:space="preserve"><value>Test szybkości monitora</value></data>
+• &gt; 1 s: kamera włącza się tylko na moment odczytu.
+• Przy wielu monitorach użyj benchmarku (⚡) — testuje wszystkie wyświetlacze i dobiera interwał pod najwolniejszy z nich.</value></data>
+  <data name="Settings_BenchmarkTooltip" xml:space="preserve"><value>Test szybkości zmiany jasności wszystkich monitorów (proponuje minimalny interwał pod najwolniejszy)</value></data>
+  <data name="Settings_BenchmarkTitle" xml:space="preserve"><value>Test szybkości monitorów</value></data>
+  <data name="Settings_BenchmarkWarning" xml:space="preserve"><value>Uwaga — ostrzeżenie o nadwrażliwości na światło (epilepsji):
+Podczas testu jasność wszystkich wykrytych monitorów będzie się szybko zmieniać (kilka mignięć na każdy ekran).
+
+Kontynuować test?</value></data>
   <data name="Settings_BenchmarkFailed" xml:space="preserve"><value>Nie udało się zmienić jasności monitora podczas testu.</value></data>
   <data name="Settings_BenchmarkResult" xml:space="preserve"><value>Monitor: {0}
 Średni czas: {1:F0} ms  |  Maks.: {2:F0} ms
 Potwierdzone kroki: {3}/{4}
 
 Zalecany minimalny interwał: {5} s.
+Ustawić tę wartość?</value></data>
+  <data name="Settings_BenchmarkLineOk" xml:space="preserve"><value>• {0}: śr. {1:F0} ms  |  maks. {2:F0} ms  ({3}/{4})</value></data>
+  <data name="Settings_BenchmarkLineFailed" xml:space="preserve"><value>• {0}: nie udało się zmienić jasności</value></data>
+  <data name="Settings_BenchmarkSummaryAll" xml:space="preserve"><value>{0}
+
+Najwolniejszy monitor: {1}
+Zalecany minimalny interwał: {2} s.
 Ustawić tę wartość?</value></data>
   <data name="Settings_Smoothing" xml:space="preserve"><value>Wygładzanie (EMA)</value></data>
   <data name="Settings_SmoothingTooltip" xml:space="preserve"><value>Współczynnik uśredniania kolejnych pomiarów (0.05–1.00).
@@ -91,7 +103,7 @@ Ustawić tę wartość?</value></data>
   <data name="Settings_ReadingUnavailable" xml:space="preserve"><value>Wynik: kamera niedostępna</value></data>
   <data name="Settings_ReadingValue" xml:space="preserve"><value>Wynik: {0:F0} / 255 → {1:F0}%</value></data>
   <data name="Settings_Debug" xml:space="preserve"><value>Debug</value></data>
-  <data name="Settings_DebugNoData" xml:space="preserve"><value>Brak danych — wykonaj odczyt.</value></data>
+  <data name="Settings_DebugNoData" xml:space="preserve"><value>Brak danych — czekam na odczyt…</value></data>
   <data name="Settings_NoCameras" xml:space="preserve"><value>Brak wykrytych kamer</value></data>
   <data name="Settings_AboutTooltip" xml:space="preserve"><value>O programie</value></data>
 
@@ -120,6 +132,18 @@ Ustawić tę wartość?</value></data>
   <data name="Monitor_All" xml:space="preserve"><value>Wszystkie monitory</value></data>
   <data name="Monitor_Builtin" xml:space="preserve"><value>Ekran wbudowany</value></data>
   <data name="Monitor_External" xml:space="preserve"><value>Monitor zewnętrzny</value></data>
+
+  <data name="LinuxI2c_Title" xml:space="preserve"><value>Uprawnienia do monitora zewnętrznego (DDC/CI)</value></data>
+  <data name="LinuxI2c_Prompt" xml:space="preserve"><value>Wykryto monitor zewnętrzny, ale Twoje konto nie ma uprawnień do urządzeń /dev/i2c-*. Bez nich regulacja jasności może działać tylko programowo (bez zmiany jasności w OSD monitora).
+
+Czy chcesz teraz automatycznie nadać uprawnienia? (zostanie wyświetlone okno z prośbą o hasło administratora)</value></data>
+  <data name="LinuxI2c_Success" xml:space="preserve"><value>Uprawnienia zostały nadane (grupa i2c i reguły udev).
+
+Wyloguj się i zaloguj ponownie (lub uruchom ponownie komputer), aby system i KDE PowerDevil zaczęły używać sprzętowego DDC/CI.</value></data>
+  <data name="LinuxI2c_Failed" xml:space="preserve"><value>Nie udało się nadać uprawnień (anulowano lub brak pkexec). Możesz je skonfigurować ręcznie, dodając konto do grupy i2c i przeładowując reguły udev.</value></data>
+  <data name="LinuxI2c_FixButton" xml:space="preserve"><value>Napraw uprawnienia DDC/CI (I2C)</value></data>
+  <data name="LinuxI2c_FixButtonTooltipMissing" xml:space="preserve"><value>Nadaje uprawnienia RW do /dev/i2c-* (grupa i2c i reguły udev) przez pkexec</value></data>
+  <data name="LinuxI2c_FixButtonTooltipOk" xml:space="preserve"><value>Uprawnienia do /dev/i2c-* są już skonfigurowane</value></data>
 
   <data name="Camera_FallbackName" xml:space="preserve"><value>Kamera {0}</value></data>
   <data name="Camera_DebugModeOpen" xml:space="preserve"><value>otwarta</value></data>

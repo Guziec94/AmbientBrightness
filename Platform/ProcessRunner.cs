@@ -25,7 +25,12 @@ internal static class ProcessRunner
             Task<string> outTask = proc.StandardOutput.ReadToEndAsync();
             if (!proc.WaitForExit(timeoutMs))
             {
-                try { proc.Kill(entireProcessTree: true); } catch { }
+                try
+                {
+                    proc.Kill(entireProcessTree: true);
+                    proc.WaitForExit(500);
+                }
+                catch { }
                 return null;
             }
 
