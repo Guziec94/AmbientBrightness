@@ -26,21 +26,22 @@ Linux:
     dotnet publish -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 
 ## Features
-- **Tray (Avalonia `TrayIcon`)**: sun icon (gold = active, gray = camera busy).
-  Context menu: `Automatic`, `Camera busy — details…` (when unavailable), `Set brightness now`, `Settings…`, `About…`, `Exit`. Left-click opens settings.
+- **Tray (Avalonia 12 `TrayIcon`)**: sun icon (gold = active, gray = paused or camera busy).
+  Context menu: `Automatic adjustment` (synced with Settings), `Camera busy — details…` (when unavailable), `Set brightness now`, `Settings…`, `About…`, `Exit`. Left-click opens settings. Linux tooltips work via StatusNotifierItem on KDE Plasma.
+- **Two-column Settings window**: left column holds appearance/language, adjustment parameters, and a full-width `About` button at the bottom; right column holds the per-monitor curve tabs and a live reading card of equal total height.
 - **Appearance and language**: language switch (`Polski` / `English`, `.resx` resources), theme (`System` / `Light` / `Dark` with live preview), and `Start with system` (Windows registry or `~/.config/autostart/ambientbrightness.desktop` on Linux).
-- **Camera selection and multi-monitor**: camera saved by name with index fallback; each detected monitor gets its own tab with an enable/disable checkbox and a framed curve editor.
-- **Adjustment parameters**: `Measurement interval (s)` (`0–600`), `Smoothing (EMA)` (`0.05–1.00`, with tooltip), `Hysteresis (%)` (`0–20`, with tooltip).
-- **Curve editor (per monitor tab)**: axis descriptions and shortcuts in a tooltip over the chart. X axis = camera brightness (`0–255`), Y axis = monitor brightness (`0–100%`). LMB selects/drags/adds a point, RMB or `Delete`/`Backspace` removes it (min. 2). Selected point (orange) can be nudged with arrow keys (`±1`, `Shift` `±5`). Stable sorting preserves selection when `Luma` values match.
+- **Camera selection and multi-monitor**: camera saved by name with index fallback; each detected monitor gets its own tab with a `Control this display's brightness` checkbox and a framed curve editor.
+- **Adjustment parameters**: `Measurement interval (s)` slider (`0 s`–`5 min`, non-linear steps, with tooltip), `Smoothing (EMA)` (`0.05–1.00`, with tooltip), `Hysteresis (%)` (`0–20`, with tooltip).
+- **Curve editor (per monitor tab)**: axis descriptions and shortcuts in a tooltip over the chart. X axis = camera brightness (`0–255`), Y axis = monitor brightness (`0–100%`). Dashed guide lines run from the current reading point to both axes. LMB selects/drags/adds a point, RMB or `Delete`/`Backspace` removes it (min. 2). Selected point (orange) can be nudged with arrow keys (`±1`, `Shift` `±5`). Stable sorting preserves selection when `Luma` values match.
 - **Camera settings (`⚙`)**: resolutions and supported FPS (DirectShow `IAMStreamConfig` on Windows / native V4L2 `ioctl` on Linux, with `v4l2-ctl` fallback), and optional live preview (off by default) with a border, loading indicator, and actual FPS.
-- **Collapsible `Reading test` section**: `Measure` button, `Continuous reading` checkbox, result (`Result: … / 255 → …%`), and `Debug` checkbox showing camera parameters.
-- **Instant saving and shortcuts**: every change in Settings is saved and applied immediately (no `Save` button; changing the language reloads the window). `?` (`About…` with version number and PayPal link) sits in the top-right header of the appearance group, and `Esc` closes any window.
+- **Live `Reading test` section**: powered by the shared `AmbientLightService` (updates automatically at the selected interval without interrupting brightness control), showing the result (`Result: … / 255 → …%`) and a `Debug` checkbox with camera parameters.
+- **Instant saving and shortcuts**: every change in Settings is saved and applied immediately (no `Save` button; changing the language reloads the window). Turning off `Automatic adjustment` stops `AmbientLightService` and releases the camera immediately. `About` (with version number, repository link, and PayPal link) sits at the bottom of the left column, and `Esc` closes any window.
 - **Busy camera handling**: when another app (e.g. Teams) uses the camera, the last brightness is kept, the icon turns gray, and on Windows 11 the context menu offers to open multi-app camera sharing settings.
 
 Settings are stored in `%APPDATA%\AmbientBrightness\settings.json` (Windows) or `~/.config/AmbientBrightness/settings.json` (Linux).
 
 ## How it works
-- With interval `> 0 s`, the camera is opened only during measurement (a few warm-up frames + 1 measurement frame); at `0 s` or in continuous reading mode, the capture handle is kept open.
+- With interval `> 1 s`, the camera is opened only during measurement (a few warm-up frames + 1 measurement frame); at `0–1 s`, the capture handle is kept open continuously for lowest latency. A single shared `AmbientLightService` feeds both monitor brightness control and the live reading on the curve.
 - On Windows, Rec.601 luminance is computed directly from the mean BGR value (`Cv2.Mean`); on Linux, a native pure-C# V4L2 backend (`libc` `open`/`ioctl`/`mmap`/`poll`) reads `YUYV`/`MJPEG`/`NV12`/`GREY` directly with zero OpenCV/CLI runtime dependencies.
 - Live preview stays in native auto-exposure mode (no hardware register writes), while measurements temporarily lock default/midpoint exposure and gain and restore the previous settings when the capture handle is released — giving steady readings in bright light without leaving other apps dark.
 - EMA smoothing + configurable hysteresis prevent brightness flickering.
@@ -64,7 +65,7 @@ Lightweight test suite (zero extra NuGet dependencies) covering `BrightnessMappe
 - `Platform/` — short CLI runner with timeout (`ProcessRunner`).
 - `Resources/` — `.resx` resources (`Strings.resx`, `Strings.en.resx`) and typed wrapper (`Strings.cs`).
 - `Camera/`:
-  - shared: `CameraPlatform`, `CameraLightSensor`, `CameraPreviewService`, `CameraModels`.
+  - shared: `AmbientLightService`, `CameraPlatform`, `CameraLightSensor`, `CameraPreviewService`, `CameraModels`.
   - `Windows/` — `DirectShowInterop` (camera enumeration and `IAMStreamConfig`).
   - `Linux/` — `LinuxV4l2Capture` (native `libc` V4L2 capture, format/resolution/FPS enumeration, read-only exposure/gain), `LinuxV4l2Interop` (`/sys/class/video4linux` with `index == 0` filter, `v4l2-ctl` fallback).
 - `Brightness/`:
