@@ -157,7 +157,7 @@ public sealed class TrayApp : IDisposable
             {
                 if (reResolve)
                     _resolvedCameraIndex = CameraPlatform.ResolveCameraIndex(_s.CameraName, _s.CameraIndex);
-                return CameraLightSensor.Measure(_resolvedCameraIndex, _s.CameraWidth, _s.CameraHeight, _s.CameraFps, _s.ExposureValue, keepOpen);
+                return CameraLightSensor.Measure(_resolvedCameraIndex, _s.CameraWidth, _s.CameraHeight, _s.CameraFps, keepOpen);
             });
             if (raw is null)
             {
@@ -219,7 +219,7 @@ public sealed class TrayApp : IDisposable
         try
         {
             return await Task.Run(() =>
-                CameraLightSensor.Measure(cameraIndex, _s.CameraWidth, _s.CameraHeight, _s.CameraFps, _s.ExposureValue, keepOpen));
+                CameraLightSensor.Measure(cameraIndex, _s.CameraWidth, _s.CameraHeight, _s.CameraFps, keepOpen));
         }
         finally { _gate.Release(); }
     }

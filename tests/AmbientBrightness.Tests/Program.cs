@@ -166,4 +166,22 @@ void Check(bool condition, string name)
         "ParseVcpBrightness ignores other VCP features");
 }
 
+// ---------- CameraPlatform.NormalizeLuma ----------
+{
+    static bool Near(double a, double b) => Math.Abs(a - b) < 0.001;
+
+    Check(Near(CameraPlatform.NormalizeLuma(120, 156, 1, exposureRef: 156, gainRef: 1), 120),
+        "NormalizeLuma keeps luma unchanged at Linux reference exposure and gain");
+    Check(Near(CameraPlatform.NormalizeLuma(120, 624, 2, exposureRef: 156, gainRef: 1), 15),
+        "NormalizeLuma lowers luma in dark room (long exposure + higher gain)");
+    Check(Near(CameraPlatform.NormalizeLuma(120, 39, 1, exposureRef: 156, gainRef: 1), 255),
+        "NormalizeLuma clamps bright normalized luma to 255");
+    Check(Near(CameraPlatform.NormalizeLuma(120, -4, 0, exposureIsLog2: true), 30),
+        "NormalizeLuma handles Windows log2 exposure darker than reference");
+    Check(Near(CameraPlatform.NormalizeLuma(120, -8, 0, exposureIsLog2: true), 255),
+        "NormalizeLuma handles Windows log2 exposure brighter than reference");
+    Check(Near(CameraPlatform.NormalizeLuma(85, -1, -1), 85),
+        "NormalizeLuma falls back to raw luma when exposure/gain unavailable");
+}
+
 Console.WriteLine($"\nALL {passed} CHECKS PASSED.");

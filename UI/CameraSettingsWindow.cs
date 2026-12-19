@@ -25,8 +25,6 @@ public sealed class CameraSettingsWindow : Window
 
     private readonly ComboBox _cmbRes = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _cmbFps = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Slider _sldExposure = new() { Minimum = -13, Maximum = 0, TickFrequency = 1, IsSnapToTickEnabled = true };
-    private readonly TextBlock _lblExposureVal = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 26, TextAlignment = TextAlignment.Right };
     private readonly CheckBox _chkPreview = new() { Content = Strings.CameraSettings_LivePreview, IsChecked = false };
     private readonly Border _previewHost = new()
     {
@@ -62,7 +60,6 @@ public sealed class CameraSettingsWindow : Window
     private int _initialWidth;
     private int _initialHeight;
     private int _initialFps;
-    private int _initialExposure;
 
     public CameraSettingsWindow(AppSettings s, CameraDevice camera, WindowIcon? icon, Action onSaved)
     {
@@ -87,24 +84,11 @@ public sealed class CameraSettingsWindow : Window
         var grid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto"),
         };
 
         UiHelpers.AddRow(grid, 0, Strings.CameraSettings_Resolution, _cmbRes);
         UiHelpers.AddRow(grid, 1, Strings.CameraSettings_Fps, _cmbFps);
-
-        int expInit = Math.Clamp((int)Math.Round(_s.ExposureValue), -13, 0);
-        _sldExposure.Value = expInit;
-        _previewService.Exposure = expInit;
-        _lblExposureVal.Text = expInit.ToString();
-        _lblExposureVal.MinWidth = 42;
-
-        var expGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        expGrid.Children.Add(_sldExposure);
-        _lblExposureVal.Margin = new Thickness(8, 0, 0, 0);
-        Grid.SetColumn(_lblExposureVal, 1);
-        expGrid.Children.Add(_lblExposureVal);
-        UiHelpers.AddRow(grid, 2, Strings.CameraSettings_Exposure, expGrid);
 
         root.Children.Add(grid);
         root.Children.Add(_chkPreview);
@@ -128,12 +112,6 @@ public sealed class CameraSettingsWindow : Window
             if (_syncing || !_ready || _chkPreview.IsChecked != true) return;
             _ = RestartPreviewAsync();
         };
-        _sldExposure.ValueChanged += (_, _) =>
-        {
-            int val = (int)Math.Round(_sldExposure.Value);
-            _lblExposureVal.Text = val.ToString();
-            _previewService.Exposure = val;
-        };
         _chkPreview.IsCheckedChanged += (_, _) =>
         {
             if (!_ready) return;
@@ -151,9 +129,7 @@ public sealed class CameraSettingsWindow : Window
 
     private async Task LoadResolutionsAsync()
     {
-        var (list, expRange) = await Task.Run(() => (
-            CameraLightSensor.ListResolutions(_camera.Index),
-            CameraPlatform.GetExposureRange(_camera.Index)));
+        var list = await Task.Run(() => CameraLightSensor.ListResolutions(_camera.Index));
         if (!IsVisible) return;
 
         _resolutions = list;
@@ -162,19 +138,11 @@ public sealed class CameraSettingsWindow : Window
         int idx = _resolutions.FindIndex(r => r.Width == _s.CameraWidth && r.Height == _s.CameraHeight);
         _cmbRes.SelectedIndex = idx >= 0 ? idx : 0;
         PopulateFps(_s.CameraFps);
-
-        _sldExposure.Minimum = expRange.Min;
-        _sldExposure.Maximum = expRange.Max;
-        int expVal = Math.Clamp((int)Math.Round(_s.ExposureValue), expRange.Min, expRange.Max);
-        _sldExposure.Value = expVal;
-        _previewService.Exposure = expVal;
-        _lblExposureVal.Text = expVal.ToString();
         _syncing = false;
 
         _initialWidth = _cmbRes.SelectedItem is CameraResolution ir ? ir.Width : _s.CameraWidth;
         _initialHeight = _cmbRes.SelectedItem is CameraResolution ir2 ? ir2.Height : _s.CameraHeight;
         _initialFps = _cmbFps.SelectedItem is FpsOption ifps ? ifps.Fps : _s.CameraFps;
-        _initialExposure = (int)Math.Round(_sldExposure.Value);
 
         _lblStatus.Text = _resolutions.Count > 1
             ? Strings.CameraSettings_DetectedCount(_resolutions.Count - 1)
@@ -225,7 +193,6 @@ public sealed class CameraSettingsWindow : Window
             width,
             height,
             fps,
-            _sldExposure.Value,
             (bmp, fw, fh, shownFps) =>
             {
                 Dispatcher.UIThread.Post(() =>
@@ -265,7 +232,7 @@ public sealed class CameraSettingsWindow : Window
         int w = _cmbRes.SelectedItem is CameraResolution r ? r.Width : _initialWidth;
         int h = _cmbRes.SelectedItem is CameraResolution r2 ? r2.Height : _initialHeight;
         int fps = _cmbFps.SelectedItem is FpsOption f ? f.Fps : _initialFps;
-        return w != _initialWidth || h != _initialHeight || fps != _initialFps || (int)Math.Round(_sldExposure.Value) != _initialExposure;
+        return w != _initialWidth || h != _initialHeight || fps != _initialFps;
     }
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
@@ -302,7 +269,6 @@ public sealed class CameraSettingsWindow : Window
         }
         if (_cmbFps.SelectedItem is FpsOption fps)
             _s.CameraFps = fps.Fps;
-        _s.ExposureValue = Math.Round(_sldExposure.Value);
 
         _s.Save();
         _saved = true;

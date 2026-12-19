@@ -33,8 +33,6 @@
     <PackageReference Include="OpenCvSharp4" Version="4.10.0.20241108" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.10.0.20241108"
                       Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')" />
-    <PackageReference Include="OpenCvSharp4.official.runtime.linux-x64" Version="4.10.0.20241108"
-                      Condition="'$(RuntimeIdentifier)' == 'linux-x64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' != 'Windows_NT')" />
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 

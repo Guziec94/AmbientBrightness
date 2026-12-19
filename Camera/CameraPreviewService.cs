@@ -15,29 +15,22 @@ public sealed class CameraPreviewService
 {
     private CancellationTokenSource? _cts;
     private Task _task = Task.CompletedTask;
-    private double _exposure;
-
-    public double Exposure
-    {
-        get => Volatile.Read(ref _exposure);
-        set => Volatile.Write(ref _exposure, value);
-    }
 
     public async Task StartAsync(
         int cameraIndex,
         int width,
         int height,
         int fps,
-        double exposure,
         Action<WriteableBitmap, int, int, double> onFrame,
         Action<string> onStatus)
     {
         await StopAsync();
-        Exposure = exposure;
 
         var cts = new CancellationTokenSource();
         _cts = cts;
-        _task = Task.Run(() => RunLoop(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus));
+        _task = OperatingSystem.IsLinux()
+            ? Task.Run(() => RunLoopLinux(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus))
+            : Task.Run(() => RunLoop(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus));
     }
 
     public async Task StopAsync()
@@ -97,7 +90,6 @@ public sealed class CameraPreviewService
                 return;
             }
 
-            double appliedExp;
             lock (CameraLightSensor.CacheLock)
             {
                 if (ct.IsCancellationRequested) return;
@@ -109,10 +101,6 @@ public sealed class CameraPreviewService
                 }
                 if (fps > 0 && !ct.IsCancellationRequested)
                     cap.Set(VideoCaptureProperties.Fps, fps);
-
-                if (ct.IsCancellationRequested) return;
-                appliedExp = Exposure;
-                CameraLightSensor.ApplyFixedExposure(cap, appliedExp);
             }
 
             using var frame = new Mat();
@@ -124,14 +112,6 @@ public sealed class CameraPreviewService
 
             while (!ct.IsCancellationRequested)
             {
-                double desiredExp = Exposure;
-                if (Math.Abs(desiredExp - appliedExp) > 0.001)
-                {
-                    appliedExp = desiredExp;
-                    lock (CameraLightSensor.CacheLock)
-                        CameraLightSensor.ApplyFixedExposure(cap, appliedExp);
-                }
-
                 if (!cap.Read(frame) || frame.Empty() || frame.Channels() != 3) continue;
 
                 frames++;
@@ -159,6 +139,95 @@ public sealed class CameraPreviewService
                     cap.Dispose();
             }
         }
+    }
+
+    private void RunLoopLinux(
+        int cameraIndex,
+        int width,
+        int height,
+        int fps,
+        CancellationToken ct,
+        Action<WriteableBitmap, int, int, double> onFrame,
+        Action<string> onStatus)
+    {
+        LinuxV4l2Capture? cap = null;
+        try
+        {
+            for (int attempt = 0; attempt < 3 && !ct.IsCancellationRequested; attempt++)
+            {
+                if (attempt > 0) ct.WaitHandle.WaitOne(250);
+                if (ct.IsCancellationRequested) return;
+                lock (CameraLightSensor.CacheLock)
+                {
+                    CameraLightSensor.Release();
+                    cap = LinuxV4l2Capture.Open(cameraIndex, width, height, fps);
+                    if (cap is not null) break;
+                }
+            }
+
+            if (cap is null || ct.IsCancellationRequested)
+            {
+                if (!ct.IsCancellationRequested) onStatus(Strings.CameraSettings_PreviewUnavailable);
+                return;
+            }
+
+            long fpsStart = Stopwatch.GetTimestamp();
+            int frames = 0;
+            double actualFps = 0;
+
+            while (!ct.IsCancellationRequested)
+            {
+                if (!cap.TryReadBgra(out byte[] bgra, out int w, out int h, timeoutMs: 500))
+                    continue;
+
+                frames++;
+                double elapsed = Stopwatch.GetElapsedTime(fpsStart).TotalSeconds;
+                if (elapsed >= 0.5)
+                {
+                    actualFps = frames / elapsed;
+                    frames = 0;
+                    fpsStart = Stopwatch.GetTimestamp();
+                }
+
+                onFrame(BgraBytesToBitmap(bgra, w, h), w, h, actualFps);
+            }
+        }
+        catch
+        {
+            onStatus(Strings.CameraSettings_PreviewError);
+        }
+        finally
+        {
+            if (cap != null)
+            {
+                lock (CameraLightSensor.CacheLock)
+                    cap.Dispose();
+            }
+        }
+    }
+
+    private static WriteableBitmap BgraBytesToBitmap(byte[] bgra, int width, int height)
+    {
+        var bmp = new WriteableBitmap(
+            new PixelSize(width, height),
+            new Vector(96, 96),
+            PixelFormat.Bgra8888,
+            AlphaFormat.Opaque);
+
+        using var fb = bmp.Lock();
+        int rowBytes = width * 4;
+        int dstStride = fb.RowBytes;
+        if (dstStride == rowBytes)
+        {
+            Marshal.Copy(bgra, 0, fb.Address, rowBytes * height);
+        }
+        else
+        {
+            for (int y = 0; y < height; y++)
+                Marshal.Copy(bgra, y * rowBytes, fb.Address + y * dstStride, rowBytes);
+        }
+
+        return bmp;
     }
 
     private static WriteableBitmap MatBgraToBitmap(Mat bgra, ref byte[] rowBuf)

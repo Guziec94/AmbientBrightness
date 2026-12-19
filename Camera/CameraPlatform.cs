@@ -40,11 +40,41 @@ public static class CameraPlatform
         return new CameraExposureRange(-13, 0);
     }
 
-    internal static void ApplyFixedExposure(VideoCapture cap, double exposureValue)
+    /// <summary>
+    /// Normalizuje średnią luminancję klatki (0–255) z użyciem bieżącej ekspozycji i wzmocnienia (tylko do odczytu),
+    /// dzięki czemu pomiar działa bez przełączania kamery w tryb manualny i bez modyfikowania rejestrów sprzętowych.
+    /// </summary>
+    internal static double NormalizeLuma(
+        double rawLuma,
+        double exposure,
+        double gain,
+        double exposureRef = 0,
+        double gainRef = 0,
+        bool exposureIsLog2 = false)
     {
-        // DirectShow: 0.25 = manual (0.75 = auto); V4L2: 1 = V4L2_EXPOSURE_MANUAL (3 = auto)
-        double manualMode = OperatingSystem.IsLinux() ? 1.0 : 0.25;
-        cap.Set(VideoCaptureProperties.AutoExposure, manualMode);
-        cap.Set(VideoCaptureProperties.Exposure, exposureValue);
+        double luma = rawLuma;
+
+        if (exposureIsLog2)
+        {
+            if (!double.IsNaN(exposure) && exposure is <= 0 and >= -20)
+            {
+                double refExp = exposureRef != 0 ? exposureRef : -6.0;
+                luma *= Math.Pow(2.0, refExp - exposure);
+            }
+        }
+        else if (!double.IsNaN(exposure) && exposure > 0)
+        {
+            double refExp = exposureRef > 0 ? exposureRef : 156.0;
+            luma *= refExp / exposure;
+        }
+
+        if (!double.IsNaN(gain) && gain > 0)
+        {
+            double refGain = gainRef > 0 ? gainRef : 1.0;
+            double gainFactor = Math.Max(0.25, gain / refGain);
+            luma /= gainFactor;
+        }
+
+        return Math.Clamp(luma, 0.0, 255.0);
     }
 }

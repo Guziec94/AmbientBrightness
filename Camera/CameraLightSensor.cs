@@ -4,7 +4,8 @@ using OpenCvSharp;
 namespace AmbientBrightness.Camera;
 
 /// <summary>
-/// Odczyt jasności otoczenia (0-255) z kamery ze stałą ekspozycją i opcjonalnym cache uchwytu.
+/// Odczyt jasności otoczenia (0-255) z kamery z tymczasową stałą ekspozycją/gain na czas pomiaru
+/// (przywracaną przy zwalnianiu uchwytu) i opcjonalnym cache uchwytu.
 /// </summary>
 public static class CameraLightSensor
 {
@@ -23,11 +24,11 @@ public static class CameraLightSensor
 
     internal static readonly object CacheLock = new();
     private static VideoCapture? _cachedCap;
+    private static LinuxV4l2Capture? _cachedLinuxCap;
     private static int _cachedIndex = -1;
     private static int _cachedWidth;
     private static int _cachedHeight;
     private static int _cachedFps;
-    private static double _cachedExpVal;
 
     public static List<CameraResolution> ListResolutions(int cameraIndex)
     {
@@ -36,7 +37,7 @@ public static class CameraLightSensor
         {
             Release();
             found = CameraPlatform.ListResolutions(cameraIndex);
-            if (found.Count == 0)
+            if (found.Count == 0 && !OperatingSystem.IsLinux())
                 ProbeResolutionsFallback(cameraIndex, found);
         }
 
@@ -73,21 +74,22 @@ public static class CameraLightSensor
         {
             _cachedCap?.Dispose();
             _cachedCap = null;
+            _cachedLinuxCap?.Dispose();
+            _cachedLinuxCap = null;
             _cachedIndex = -1;
         }
     }
-
-    internal static void ApplyFixedExposure(VideoCapture cap, double exposureValue) =>
-        CameraPlatform.ApplyFixedExposure(cap, exposureValue);
 
     public static double? Measure(
         int cameraIndex,
         int width,
         int height,
         int fps,
-        double exposureValue,
         bool keepOpen = false)
     {
+        if (OperatingSystem.IsLinux())
+            return MeasureLinux(cameraIndex, width, height, fps, keepOpen);
+
         lock (CacheLock)
         {
             try
@@ -97,8 +99,7 @@ public static class CameraLightSensor
                               && _cachedIndex == cameraIndex
                               && _cachedWidth == width
                               && _cachedHeight == height
-                              && _cachedFps == fps
-                              && Math.Abs(_cachedExpVal - exposureValue) < 0.001;
+                              && _cachedFps == fps;
 
                 VideoCapture cap;
                 if (reused)
@@ -123,7 +124,9 @@ public static class CameraLightSensor
                     if (fps > 0)
                         cap.Set(VideoCaptureProperties.Fps, fps);
 
-                    ApplyFixedExposure(cap, exposureValue);
+                    // Na czas pomiaru ustawiamy domyślną stałą ekspozycję DirectShow (środek zakresu -13..0)
+                    cap.Set(VideoCaptureProperties.AutoExposure, 0.25);
+                    cap.Set(VideoCaptureProperties.Exposure, -6);
                 }
 
                 try
@@ -163,7 +166,6 @@ public static class CameraLightSensor
                         _cachedWidth = width;
                         _cachedHeight = height;
                         _cachedFps = fps;
-                        _cachedExpVal = exposureValue;
                     }
                     else
                     {
@@ -186,8 +188,103 @@ public static class CameraLightSensor
         }
     }
 
+    private static double? MeasureLinux(
+        int cameraIndex,
+        int width,
+        int height,
+        int fps,
+        bool keepOpen)
+    {
+        lock (CacheLock)
+        {
+            try
+            {
+                bool reused = _cachedLinuxCap is { IsOpened: true }
+                              && _cachedIndex == cameraIndex
+                              && _cachedWidth == width
+                              && _cachedHeight == height
+                              && _cachedFps == fps;
+
+                LinuxV4l2Capture cap;
+                if (reused)
+                {
+                    cap = _cachedLinuxCap!;
+                }
+                else
+                {
+                    Release();
+                    var opened = LinuxV4l2Capture.Open(cameraIndex, width, height, fps);
+                    if (opened is null) return null;
+                    cap = opened;
+                    cap.ApplyFixedMeasurementExposure();
+                }
+
+                try
+                {
+                    long t0 = Stopwatch.GetTimestamp();
+                    int skip = reused ? 0 : ColdWarmupFrames;
+                    double luma = 0;
+                    for (int i = 0; i < skip; i++)
+                    {
+                        if (!cap.TryReadLuma(out luma))
+                        {
+                            ClearFailedLinuxHandle(cap, reused);
+                            return null;
+                        }
+                    }
+
+                    if (!cap.TryReadLuma(out luma))
+                    {
+                        ClearFailedLinuxHandle(cap, reused);
+                        return null;
+                    }
+
+                    double readMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+                    if (CaptureDebug)
+                        LastDebugInfo = cap.ReadDebugInfo(readMs, reused);
+
+                    if (keepOpen)
+                    {
+                        _cachedLinuxCap = cap;
+                        _cachedIndex = cameraIndex;
+                        _cachedWidth = width;
+                        _cachedHeight = height;
+                        _cachedFps = fps;
+                    }
+                    else
+                    {
+                        ClearFailedLinuxHandle(cap, reused);
+                    }
+
+                    return luma;
+                }
+                catch
+                {
+                    ClearFailedLinuxHandle(cap, reused);
+                    return null;
+                }
+            }
+            catch
+            {
+                Release();
+                return null;
+            }
+        }
+    }
+
+    private static void ClearFailedLinuxHandle(LinuxV4l2Capture cap, bool reused)
+    {
+        cap.Dispose();
+        if (reused)
+        {
+            _cachedLinuxCap = null;
+            _cachedIndex = -1;
+        }
+    }
+
     private static void ClearFailedHandle(VideoCapture cap, bool reused)
     {
+        try { cap.Set(VideoCaptureProperties.AutoExposure, 0.75); } catch { }
         cap.Dispose();
         if (reused)
         {

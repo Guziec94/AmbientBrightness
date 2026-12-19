@@ -54,6 +54,9 @@ public static partial class LinuxV4l2Interop
 
     public static Dictionary<(int W, int H), HashSet<int>> ListResolutions(int cameraIndex)
     {
+        var native = LinuxV4l2Capture.ListResolutions(cameraIndex);
+        if (native.Count > 0) return native;
+
         string? output = ProcessRunner.Run("v4l2-ctl", new[] { "-d", $"/dev/video{cameraIndex}", "--list-formats-ext" }, timeoutMs: 3000);
         return string.IsNullOrEmpty(output)
             ? new Dictionary<(int W, int H), HashSet<int>>()
@@ -98,6 +101,9 @@ public static partial class LinuxV4l2Interop
 
     public static CameraExposureRange GetExposureRange(int cameraIndex)
     {
+        if (LinuxV4l2Capture.GetExposureRange(cameraIndex) is { } native)
+            return native;
+
         string? output = ProcessRunner.Run("v4l2-ctl", new[] { "-d", $"/dev/video{cameraIndex}", "--list-ctrls" }, timeoutMs: 3000);
         return ParseExposureRange(output) ?? new CameraExposureRange(1, 500);
     }
