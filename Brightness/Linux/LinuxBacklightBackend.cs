@@ -1,12 +1,14 @@
 using System.Globalization;
+using AmbientBrightness.Platform;
 using AmbientBrightness.Resources;
 
 namespace AmbientBrightness.Brightness;
 
-/// <summary>Sterowanie jasnością ekranu laptopa na Linuxie przez /sys/class/backlight/*.</summary>
+/// <summary>Sterowanie jasnością ekranu laptopa na Linuxie przez /sys/class/backlight/* (z fallbackiem na systemd-logind D-Bus).</summary>
 public sealed class LinuxBacklightBackend : IBrightnessBackend
 {
     private const string BacklightRoot = "/sys/class/backlight";
+    private volatile bool _sysfsDenied;
 
     public string Prefix => "sysfs:";
 
@@ -57,13 +59,66 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
                     continue;
 
                 int value = (int)Math.Clamp(Math.Round(max * percent / 100.0), 1, max);
-                File.WriteAllText(curPath, value.ToString(CultureInfo.InvariantCulture));
-                count++;
+                if (TryWriteSysfs(curPath, value) || TrySetViaLogind(name, value))
+                    count++;
             }
         }
-        catch { /* brak uprawnień zapisu (np. brak reguły udev dla grupy video) */ }
+        catch { /* brak dostępu do /sys/class/backlight */ }
 
         return count;
+    }
+
+    private bool TryWriteSysfs(string curPath, int value)
+    {
+        if (_sysfsDenied) return false;
+        try
+        {
+            File.WriteAllText(curPath, value.ToString(CultureInfo.InvariantCulture));
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            _sysfsDenied = true;
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TrySetViaLogind(string backlightName, int value)
+    {
+        string valueStr = value.ToString(CultureInfo.InvariantCulture);
+
+        // systemd-logind udostępnia SetBrightness bez roota i bez reguł udev dla aktywnej sesji graficznej
+        if (ProcessRunner.Run("busctl", new[]
+            {
+                "call",
+                "org.freedesktop.login1",
+                "/org/freedesktop/login1/session/auto",
+                "org.freedesktop.login1.Session",
+                "SetBrightness",
+                "ssu",
+                "backlight",
+                backlightName,
+                valueStr
+            }, timeoutMs: 2000) != null)
+        {
+            return true;
+        }
+
+        return ProcessRunner.Run("gdbus", new[]
+        {
+            "call",
+            "--system",
+            "--dest", "org.freedesktop.login1",
+            "--object-path", "/org/freedesktop/login1/session/auto",
+            "--method", "org.freedesktop.login1.Session.SetBrightness",
+            "backlight",
+            backlightName,
+            valueStr
+        }, timeoutMs: 2000) != null;
     }
 
     public int? GetBrightness(string targetKey)
