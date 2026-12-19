@@ -17,8 +17,30 @@ public sealed class AppSettings
     public string Theme { get; set; } = "system"; // "system" | "light" | "dark"
     public string Language { get; set; } = "pl";  // "pl" | "en"
 
-    /// <summary>Punkty krzywej (Luma 0-255 -> Jasność monitora 0-100%).</summary>
+    /// <summary>Punkty krzywej (legacy fallback gdy MonitorProfiles nie zawiera danego monitora).</summary>
     public List<CurvePoint> Curve { get; set; } = new() { new(25, 10), new(140, 100) };
+
+    /// <summary>Ustawienia (aktywacja + krzywa) per identyfikator monitora.</summary>
+    public Dictionary<string, MonitorProfile> MonitorProfiles { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Zwraca zapisany profil monitora lub tworzy domyślny (z migracją legacy SelectedMonitor/Curve).</summary>
+    public MonitorProfile GetMonitorProfile(string monitorId)
+    {
+        if (MonitorProfiles.TryGetValue(monitorId, out var existing))
+            return existing;
+
+        bool enabled = string.IsNullOrWhiteSpace(SelectedMonitor)
+                       || SelectedMonitor == AllMonitors
+                       || string.Equals(SelectedMonitor, monitorId, StringComparison.Ordinal);
+
+        return new MonitorProfile
+        {
+            Enabled = enabled,
+            Curve = Curve is { Count: >= 2 }
+                ? new List<CurvePoint>(Curve)
+                : new List<CurvePoint> { new(25, 10), new(140, 100) },
+        };
+    }
 
     /// <summary>Waga nowego pomiaru w wygładzaniu (0.05 = bardzo płynnie, 1 = bez wygładzania).</summary>
     public double Smoothing { get; set; } = 0.5;

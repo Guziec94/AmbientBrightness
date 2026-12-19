@@ -36,19 +36,30 @@ public sealed class AboutWindow : Window
             TextWrapping = TextWrapping.Wrap,
         });
 
-        string url = Strings.GitHubUrl;
-        var link = new HyperlinkButton
+        static HyperlinkButton MakeLink(string url)
         {
-            Content = url,
-            NavigateUri = new Uri(url),
-            Padding = new Thickness(0),
-        };
-        link.Click += (_, _) =>
+            var link = new HyperlinkButton
+            {
+                Content = url,
+                NavigateUri = new Uri(url),
+                Padding = new Thickness(0),
+            };
+            link.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+                catch { /* brak domyślnej przeglądarki */ }
+            };
+            return link;
+        }
+
+        panel.Children.Add(MakeLink(Strings.GitHubUrl));
+        panel.Children.Add(new TextBlock
         {
-            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-            catch { /* brak domyślnej przeglądarki */ }
-        };
-        panel.Children.Add(link);
+            Text = Strings.About_SupportText,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0),
+        });
+        panel.Children.Add(MakeLink(Strings.PayPalUrl));
 
         var ok = new Button
         {

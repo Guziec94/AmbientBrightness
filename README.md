@@ -1,74 +1,78 @@
+**English** | [Polski](README.pl.md)
+
 # AmbientBrightness
 
-Wieloplatformowa aplikacja w trayu (Avalonia UI, Windows / Linux): mierzy jasność otoczenia kamerą i automatycznie reguluje jasność wybranego monitora (lub wszystkich) według edytowalnej krzywej.
+A cross-platform tray application (Avalonia UI, Windows / Linux) that measures ambient light with a camera and automatically adjusts brightness for selected monitors using a separate editable curve per monitor.
 
-> Aplikacja jest rozwijana w stylu *vibe coding* (współtworzona z AI).
+> This app is developed in a *vibe coding* style (co-created with AI).
 
-## Pobieranie
-Najnowsze wydanie: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBrightness/releases/latest)
-*(Wersje alpha / pre-release znajdziesz na stronie [wszystkich wydań](https://github.com/Guziec94/AmbientBrightness/releases).)*
+## Download
+Latest release: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBrightness/releases/latest)
 
-## Wymagania
+## Requirements
 - .NET 8 SDK
-- Kamera (USB / wbudowana)
-- **Windows 10/11**: WMI (ekran wbudowany) lub DDC/CI w OSD monitora (monitory zewnętrzne).
-- **Linux**: `/sys/class/backlight/*` (ekran wbudowany, wymagane uprawnienia zapisu np. reguła udev), `ddcutil` (monitory zewnętrzne, opcjonalne), `v4l-utils` (`v4l2-ctl`, opcjonalne do listy rozdzielczości/FPS).
+- Camera (USB / built-in)
+- **Windows 10/11**: WMI (built-in display) or DDC/CI enabled in the monitor OSD (external monitors).
+- **Linux**: `/sys/class/backlight/*` (built-in display, requires write permission e.g. via a udev rule), `ddcutil` (external monitors, optional), `v4l-utils` (`v4l2-ctl`, optional for listing resolutions/FPS).
 
-## Uruchomienie
+## Running
     dotnet run -c Release
 
-## Publikacja do jednego pliku
+## Single-file publish
 Windows:
     dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 
 Linux:
     dotnet publish -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 
-## Funkcje
-- **Tray (Avalonia `TrayIcon`)**: ikona słońca (złota = aktywna, szara = kamera zajęta).
-  Menu PPM: `Automatycznie`, `Kamera zajęta — szczegóły…` (gdy niedostępna), `Ustaw jasność teraz`, `Ustawienia…`, `O programie…`, `Zakończ`. Kliknięcie otwiera ustawienia.
-- **Wygląd i język**: wybór języka (`Polski` / `English`, zasoby `.resx`), motywu (`System` / `Jasny` / `Ciemny` z podglądem na żywo) oraz opcja `Uruchamiaj z systemem` (rejestr Windows lub `~/.config/autostart/ambientbrightness.desktop` na Linuxie).
-- **Wybór kamery i monitora**: kamera zapamiętywana po nazwie z fallbackiem do indeksu; monitor: `Wszystkie monitory`, ekran wbudowany lub monitory zewnętrzne.
-- **Parametry regulacji**: `Interwał pomiaru (s)` (`0–600`), `Wygładzanie (EMA)` (`0.05–1.00`), `Histereza (%)` (`0–20`).
-- **Edytor krzywej**: oś X = jasność z kamery (`0–255`), oś Y = jasność monitora (`0–100%`). LPM zaznacza/przesuwa/dodaje punkt, PPM lub `Delete`/`Backspace` usuwa (min. 2). Zaznaczony punkt (pomarańczowy) można precyzyjnie przesuwać strzałkami (`±1`, z `Shift` `±5`). Stabilne sortowanie zachowuje zaznaczenie przy równym `Luma`.
-- **Ustawienia kamery (`⚙`)**: rozdzielczości i obsługiwane FPS (DirectShow `IAMStreamConfig` na Windows / `v4l2-ctl` na Linuxie), suwak stałej ekspozycji (zakres `-13..0` na Windows; na Linuxie odczytywany z `v4l2-ctl --list-ctrls`) oraz opcjonalny podgląd na żywo (domyślnie wyłączony) z ramką, wskaźnikiem ładowania i rzeczywistym FPS.
-- **Zwijana sekcja `Test odczytu`**: przyciski `Odczytaj`, `Ciągły odczyt jasności`, wynik (`Wynik: … / 255 → …%`) oraz checkbox `Debug` z parametrami kamery.
-- **Przyciski i skróty**: `Zastosuj` (zapisuje i zostawia okno otwarte; przeładowuje przy zmianie języka), `Zapisz` (zawsze zamyka okno — przy nieprawidłowej krzywej odrzuca zmianę; nie jest `IsDefault`, więc `Enter` w polach liczbowych nie zamyka przypadkowo okna), `?` (`O programie…` z numerem wersji), `Esc` zamyka każde okno, potwierdzenie przy niezapisanych zmianach.
-- **Obsługa zajętej kamery**: gdy inna aplikacja (np. Teams) używa kamery, utrzymywana jest ostatnia jasność, ikona szarzeje, a na Windows 11 w menu PPM pojawia się propozycja otwarcia ustawień współdzielenia kamery.
+## Features
+- **Tray (Avalonia `TrayIcon`)**: sun icon (gold = active, gray = camera busy).
+  Context menu: `Automatic`, `Camera busy — details…` (when unavailable), `Set brightness now`, `Settings…`, `About…`, `Exit`. Left-click opens settings.
+- **Appearance and language**: language switch (`Polski` / `English`, `.resx` resources), theme (`System` / `Light` / `Dark` with live preview), and `Start with system` (Windows registry or `~/.config/autostart/ambientbrightness.desktop` on Linux).
+- **Camera selection and multi-monitor**: camera saved by name with index fallback; each detected monitor gets its own tab with an enable/disable checkbox and a framed curve editor.
+- **Adjustment parameters**: `Measurement interval (s)` (`0–600`), `Smoothing (EMA)` (`0.05–1.00`, with tooltip), `Hysteresis (%)` (`0–20`, with tooltip).
+- **Curve editor (per monitor tab)**: axis descriptions and shortcuts in a tooltip over the chart. X axis = camera brightness (`0–255`), Y axis = monitor brightness (`0–100%`). LMB selects/drags/adds a point, RMB or `Delete`/`Backspace` removes it (min. 2). Selected point (orange) can be nudged with arrow keys (`±1`, `Shift` `±5`). Stable sorting preserves selection when `Luma` values match.
+- **Camera settings (`⚙`)**: resolutions and supported FPS (DirectShow `IAMStreamConfig` on Windows / `v4l2-ctl` on Linux), manual exposure slider (`-13..0` on Windows; read from `v4l2-ctl --list-ctrls` on Linux), and optional live preview (off by default) with a border, loading indicator, and actual FPS.
+- **Collapsible `Reading test` section**: `Measure` button, `Continuous reading` checkbox, result (`Result: … / 255 → …%`), and `Debug` checkbox showing camera parameters.
+- **Instant saving and shortcuts**: every change in Settings is saved and applied immediately (no `Save` button; changing the language reloads the window). `?` (`About…` with version number and PayPal link) sits in the top-right header of the appearance group, and `Esc` closes any window.
+- **Busy camera handling**: when another app (e.g. Teams) uses the camera, the last brightness is kept, the icon turns gray, and on Windows 11 the context menu offers to open multi-app camera sharing settings.
 
-Ustawienia zapisują się w `%APPDATA%\AmbientBrightness\settings.json` (Windows) lub `~/.config/AmbientBrightness/settings.json` (Linux).
+Settings are stored in `%APPDATA%\AmbientBrightness\settings.json` (Windows) or `~/.config/AmbientBrightness/settings.json` (Linux).
 
-## Jak to działa
-- Przy interwale `> 0 s` kamera otwierana jest tylko na czas pomiaru (kilka klatek rozgrzewki + 1 klatka pomiarowa); przy `0 s` lub w trybie ciągłego odczytu uchwyt `VideoCapture` jest współdzielony.
-- Luminancja Rec.601 liczona bezpośrednio ze średniej BGR (`Cv2.Mean`).
-- Stała (manualna) ekspozycja blokowana na poziomie `ExposureValue` zarówno w pomiarach, jak i w podglądzie.
-- Wygładzanie (EMA) + konfigurowalna histereza, żeby jasność nie „pływała”.
-- Backendy jasności:
-  - Windows: WMI (laptop), DDC/CI przez `dxva2.dll` (monitory zewnętrzne — wymaga włączonego DDC/CI w OSD monitora).
-  - Linux: `/sys/class/backlight/*` (laptop), `ddcutil` VCP `0x10` (monitory zewnętrzne, z cache listy wyświetlaczy).
+## How it works
+- With interval `> 0 s`, the camera is opened only during measurement (a few warm-up frames + 1 measurement frame); at `0 s` or in continuous reading mode, the `VideoCapture` handle is kept open.
+- Rec.601 luminance is computed directly from the mean BGR value (`Cv2.Mean`).
+- Fixed (manual) exposure is locked to `ExposureValue` for both measurements and preview.
+- EMA smoothing + configurable hysteresis prevent brightness flickering.
+- Brightness backends:
+  - Windows: WMI (laptop), DDC/CI via `dxva2.dll` (external monitors — requires DDC/CI enabled in monitor OSD).
+  - Linux: `/sys/class/backlight/*` (laptop), `ddcutil` VCP `0x10` (external monitors, with cached display list).
 
-## Testy
+## Tests
     dotnet run --project tests/AmbientBrightness.Tests/AmbientBrightness.Tests.csproj
 
-Lekki zestaw testów (bez dodatkowych zależności NuGet) sprawdzający `BrightnessMapper` oraz parsery `LinuxV4l2Interop` i `LinuxDdcBackend`.
+Lightweight test suite (zero extra NuGet dependencies) covering `BrightnessMapper`, `AppSettings` monitor profile migration, and `LinuxV4l2Interop` / `LinuxDdcBackend` parsers.
 
-## Znane ograniczenia
-- Część sterowników ignoruje ręczną ekspozycję (`AutoExposure = 0.25` w DirectShow / `1` w V4L2) — czułość zależy od sprzętu.
-- Włączenie „Współdzielenia kamery wielu aplikacjom” w Windows 11 pozwala używać kamery równolegle z Teams, ale może ograniczyć wybór rozdzielczości (np. tylko `1280×720`).
-- Ścieżka Linuxa kompiluje się pod `net8.0`, ale nie była testowana na fizycznym środowisku Linux.
+## Known limitations
+- Some drivers ignore manual exposure (`AutoExposure = 0.25` in DirectShow / `1` in V4L2) — sensitivity depends on hardware.
+- Enabling multi-app camera sharing in Windows 11 allows using the camera alongside Teams, but may limit available resolutions (e.g. only `1280×720`).
+- Linux code paths compile under `net8.0`, but have not been tested on a physical Linux machine.
 
-## Struktura projektu
-- `App.axaml` / `App.axaml.cs` / `Program.cs` — start aplikacji Avalonia (`FluentTheme`, motyw, język).
-- `Configuration/` — ustawienia (`AppSettings`), punkty krzywej (`CurvePoint`), autostart Windows/Linux (`Autostart`).
-- `Platform/` — uruchamianie krótkich narzędzi CLI z timeoutem (`ProcessRunner`).
-- `Resources/` — zasoby `.resx` (`Strings.resx`, `Strings.en.resx`) i typowany wrapper (`Strings.cs`).
+## Project structure
+- `App.axaml` / `App.axaml.cs` / `Program.cs` — Avalonia app entry point (`FluentTheme`, theme, language).
+- `Configuration/` — settings (`AppSettings`), monitor profiles (`MonitorProfile`), curve points (`CurvePoint`), Windows/Linux autostart (`Autostart`).
+- `Platform/` — short CLI runner with timeout (`ProcessRunner`).
+- `Resources/` — `.resx` resources (`Strings.resx`, `Strings.en.resx`) and typed wrapper (`Strings.cs`).
 - `Camera/`:
-  - wspólne: `CameraPlatform`, `CameraLightSensor`, `CameraPreviewService`, `CameraModels`.
-  - `Windows/` — `DirectShowInterop` (enumeracja kamer i `IAMStreamConfig`).
-  - `Linux/` — `LinuxV4l2Interop` (`/sys/class/video4linux` z filtrem `index == 0`, `v4l2-ctl`).
+  - shared: `CameraPlatform`, `CameraLightSensor`, `CameraPreviewService`, `CameraModels`.
+  - `Windows/` — `DirectShowInterop` (camera enumeration and `IAMStreamConfig`).
+  - `Linux/` — `LinuxV4l2Interop` (`/sys/class/video4linux` with `index == 0` filter, `v4l2-ctl`).
 - `Brightness/`:
-  - wspólne: `BrightnessMapper`, `IBrightnessBackend`, `MonitorOption`, `BrightnessController`.
+  - shared: `BrightnessMapper`, `IBrightnessBackend`, `MonitorOption`, `BrightnessController`.
   - `Windows/` — `WmiBrightnessBackend`, `DdcBrightnessBackend`, `MonitorNative`.
   - `Linux/` — `LinuxBacklightBackend`, `LinuxDdcBackend`.
-- `UI/` — tray (`TrayApp`), ikona (`TrayIconFactory`), wspólne helpery layoutu (`UiHelpers`), edytor krzywej (`CurveEditorControl`), okna (`SettingsWindow`, `CameraSettingsWindow`, `AboutWindow`, `DialogWindow`).
-- `tests/AmbientBrightness.Tests/` — testy jednostkowe mapowania krzywej i parserów Linux.
+- `UI/` — tray (`TrayApp`), icon (`TrayIconFactory`), shared layout helpers (`UiHelpers`), curve editor (`CurveEditorControl`), windows (`SettingsWindow`, `CameraSettingsWindow`, `AboutWindow`, `DialogWindow`).
+- `tests/AmbientBrightness.Tests/` — unit tests for curve mapping, profile migration, and Linux parsers.
+
+## Support
+Like the app? [Buy me a coffee on PayPal](https://www.paypal.com/paypalme/Guziec94)

@@ -1,11 +1,15 @@
+using System.Diagnostics;
 using AmbientBrightness.Configuration;
 using AmbientBrightness.Resources;
 
 namespace AmbientBrightness.Brightness;
 
+public readonly record struct BrightnessBenchmarkResult(bool Success, double AvgMs, double MaxMs, int RecommendedIntervalSeconds, int VerifiedSteps, int TotalSteps);
+
 public static class BrightnessController
 {
     private static readonly IBrightnessBackend[] Backends = CreateBackends();
+    internal static volatile bool BenchmarkActive;
 
     private static IBrightnessBackend[] CreateBackends()
     {
@@ -23,6 +27,14 @@ public static class BrightnessController
         {
             new(AppSettings.AllMonitors, Strings.Monitor_All)
         };
+        result.AddRange(ListIndividualMonitors());
+        return result;
+    }
+
+    /// <summary>Lista indywidualnych obsługiwanych monitorów (bez opcji "Wszystkie").</summary>
+    public static List<MonitorOption> ListIndividualMonitors()
+    {
+        var result = new List<MonitorOption>();
         foreach (var backend in Backends)
             result.AddRange(backend.ListMonitors());
         return result;
@@ -44,5 +56,74 @@ public static class BrightnessController
         }
 
         return 0;
+    }
+
+    /// <summary>Odczytuje aktualną jasność (0-100%) wskazanego monitora lub null jeśli nieobsługiwane.</summary>
+    public static int? GetBrightness(string monitorId)
+    {
+        if (string.IsNullOrWhiteSpace(monitorId)) return null;
+        foreach (var backend in Backends)
+        {
+            if (monitorId.StartsWith(backend.Prefix, StringComparison.Ordinal))
+                return backend.GetBrightness(monitorId[backend.Prefix.Length..]);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Mierzy czas ustawienia i potwierdzenia zmiany jasności monitora (3 kroki),
+    /// następnie przywraca oryginalną wartość i proponuje minimalny interwał.
+    /// </summary>
+    public static BrightnessBenchmarkResult RunBenchmark(string monitorId)
+    {
+        const int steps = 3;
+        const int stepTimeoutMs = 5000;
+        const int pollDelayMs = 25;
+
+        int? original = GetBrightness(monitorId);
+        int baseVal = original ?? 50;
+        int altVal = baseVal >= 50 ? Math.Max(0, baseVal - 20) : Math.Min(100, baseVal + 20);
+        int[] targets = { altVal, baseVal, altVal };
+
+        var timings = new List<double>(steps);
+        int verified = 0;
+
+        BenchmarkActive = true;
+        try
+        {
+            var sw = new Stopwatch();
+            foreach (int target in targets)
+            {
+                sw.Restart();
+                if (Apply(target, monitorId) <= 0)
+                    return new BrightnessBenchmarkResult(false, 0, 0, 0, verified, steps);
+
+                bool matched = false;
+                while (sw.ElapsedMilliseconds < stepTimeoutMs)
+                {
+                    int? cur = GetBrightness(monitorId);
+                    if (cur is { } v && Math.Abs(v - target) <= 1)
+                    {
+                        matched = true;
+                        break;
+                    }
+                    Thread.Sleep(pollDelayMs);
+                }
+                sw.Stop();
+                if (matched) verified++;
+                timings.Add(sw.Elapsed.TotalMilliseconds);
+            }
+        }
+        finally
+        {
+            if (original is { } restore)
+                Apply(restore, monitorId);
+            BenchmarkActive = false;
+        }
+
+        double avgMs = timings.Average();
+        double maxMs = timings.Max();
+        int recommended = maxMs < 200 ? 0 : (int)Math.Ceiling(maxMs * 1.25 / 1000.0);
+        return new BrightnessBenchmarkResult(true, avgMs, maxMs, Math.Clamp(recommended, 0, 600), verified, steps);
     }
 }

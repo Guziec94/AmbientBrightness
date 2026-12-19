@@ -84,4 +84,29 @@ public sealed class LinuxDdcBackend : IBrightnessBackend
         }
         return count;
     }
+
+    public int? GetBrightness(string targetKey)
+    {
+        string? output = ProcessRunner.Run("ddcutil", new[] { "--display", targetKey, "getvcp", "10", "--brief" });
+        return string.IsNullOrWhiteSpace(output) ? null : ParseVcpBrightness(output);
+    }
+
+    internal static int? ParseVcpBrightness(string output)
+    {
+        // Format np. "VCP 10 C 50 100"
+        foreach (string rawLine in output.Split('\n'))
+        {
+            string line = rawLine.Trim();
+            if (!line.StartsWith("VCP 10 ", StringComparison.OrdinalIgnoreCase)) continue;
+            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 5 &&
+                int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int cur) &&
+                int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int max) &&
+                max > 0)
+            {
+                return (int)Math.Clamp(Math.Round(cur * 100.0 / max), 0, 100);
+            }
+        }
+        return null;
+    }
 }

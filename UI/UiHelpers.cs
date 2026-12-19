@@ -17,7 +17,7 @@ internal static class UiHelpers
         Child = content,
     };
 
-    public static void AddRow(Grid grid, int row, string label, Control input, double bottomMargin = 8)
+    public static void AddRow(Grid grid, int row, string label, Control input, double bottomMargin = 8, string? tooltip = null)
     {
         var lbl = new TextBlock
         {
@@ -25,6 +25,11 @@ internal static class UiHelpers
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 0, 12, bottomMargin),
         };
+        if (tooltip is not null)
+        {
+            ToolTip.SetTip(lbl, tooltip);
+            ToolTip.SetTip(input, tooltip);
+        }
         Grid.SetRow(lbl, row);
         Grid.SetColumn(lbl, 0);
         grid.Children.Add(lbl);

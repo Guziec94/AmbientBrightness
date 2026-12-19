@@ -5,11 +5,11 @@ namespace AmbientBrightness.Brightness;
 public static class BrightnessMapper
 {
     /// <summary>Zwraca posortowane punkty krzywej (domyślna 2-punktowa linia gdy brak zapisanych punktów).</summary>
-    public static List<CurvePoint> GetEffectiveCurve(AppSettings s)
+    public static List<CurvePoint> GetEffectiveCurve(IReadOnlyList<CurvePoint>? curve)
     {
-        if (s.Curve is { Count: >= 2 })
+        if (curve is { Count: >= 2 })
         {
-            return s.Curve
+            return curve
                 .Select(p => new CurvePoint(Math.Clamp(p.Luma, 0, 255), Math.Clamp(p.Brightness, 0, 100)))
                 .OrderBy(p => p.Luma)
                 .ToList();
@@ -17,6 +17,8 @@ public static class BrightnessMapper
 
         return new List<CurvePoint> { new(25, 10), new(140, 100) };
     }
+
+    public static List<CurvePoint> GetEffectiveCurve(AppSettings s) => GetEffectiveCurve(s.Curve);
 
     /// <summary>Interpolacja liniowa po posortowanych punktach krzywej.</summary>
     public static double EvaluateCurve(IReadOnlyList<CurvePoint> points, double luma)

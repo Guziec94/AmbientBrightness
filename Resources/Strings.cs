@@ -21,9 +21,9 @@ public static class Strings
 
     public static string AppName => Get(nameof(AppName));
     public static string GitHubUrl => Get(nameof(GitHubUrl));
+    public static string PayPalUrl => Get(nameof(PayPalUrl));
 
     public static string Common_Save => Get(nameof(Common_Save));
-    public static string Common_Apply => Get(nameof(Common_Apply));
     public static string Common_Ok => Get(nameof(Common_Ok));
     public static string Common_Yes => Get(nameof(Common_Yes));
     public static string Common_No => Get(nameof(Common_No));
@@ -51,10 +51,19 @@ public static class Strings
     public static string Settings_AutoAdjust => Get(nameof(Settings_AutoAdjust));
     public static string Settings_StartWithSystem => Get(nameof(Settings_StartWithSystem));
     public static string Settings_Interval => Get(nameof(Settings_Interval));
+    public static string Settings_BenchmarkTooltip => Get(nameof(Settings_BenchmarkTooltip));
+    public static string Settings_BenchmarkTitle => Get(nameof(Settings_BenchmarkTitle));
+    public static string Settings_BenchmarkFailed => Get(nameof(Settings_BenchmarkFailed));
+    public static string Settings_BenchmarkResult(string monitor, double avgMs, double maxMs, int verified, int total, int recommended) =>
+        Format(nameof(Settings_BenchmarkResult), monitor, avgMs, maxMs, verified, total, recommended);
     public static string Settings_Smoothing => Get(nameof(Settings_Smoothing));
+    public static string Settings_SmoothingTooltip => Get(nameof(Settings_SmoothingTooltip));
     public static string Settings_Hysteresis => Get(nameof(Settings_Hysteresis));
+    public static string Settings_HysteresisTooltip => Get(nameof(Settings_HysteresisTooltip));
     public static string Settings_Camera => Get(nameof(Settings_Camera));
     public static string Settings_Monitor => Get(nameof(Settings_Monitor));
+    public static string Settings_MonitorEnabled => Get(nameof(Settings_MonitorEnabled));
+    public static string Settings_NoMonitors => Get(nameof(Settings_NoMonitors));
     public static string Settings_Theme => Get(nameof(Settings_Theme));
     public static string Settings_ThemeSystem => Get(nameof(Settings_ThemeSystem));
     public static string Settings_ThemeLight => Get(nameof(Settings_ThemeLight));
@@ -72,7 +81,6 @@ public static class Strings
     public static string Settings_DebugNoData => Get(nameof(Settings_DebugNoData));
     public static string Settings_NoCameras => Get(nameof(Settings_NoCameras));
     public static string Settings_AboutTooltip => Get(nameof(Settings_AboutTooltip));
-    public static string Settings_CurveTooClose => Get(nameof(Settings_CurveTooClose));
 
     public static string CameraSettings_Title => Get(nameof(CameraSettings_Title));
     public static string CameraSettings_Resolution => Get(nameof(CameraSettings_Resolution));
@@ -92,6 +100,7 @@ public static class Strings
 
     public static string About_Title => Get(nameof(About_Title));
     public static string About_Description => Get(nameof(About_Description));
+    public static string About_SupportText => Get(nameof(About_SupportText));
 
     public static string Monitor_All => Get(nameof(Monitor_All));
     public static string Monitor_Builtin => Get(nameof(Monitor_Builtin));

@@ -65,4 +65,23 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
 
         return count;
     }
+
+    public int? GetBrightness(string targetKey)
+    {
+        string dir = Path.Combine(BacklightRoot, targetKey);
+        string maxPath = Path.Combine(dir, "max_brightness");
+        string curPath = Path.Combine(dir, "brightness");
+        if (!File.Exists(maxPath) || !File.Exists(curPath)) return null;
+
+        try
+        {
+            if (!int.TryParse(File.ReadAllText(maxPath).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int max) || max <= 0)
+                return null;
+            if (!int.TryParse(File.ReadAllText(curPath).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int cur))
+                return null;
+
+            return (int)Math.Clamp(Math.Round(cur * 100.0 / max), 0, 100);
+        }
+        catch { return null; }
+    }
 }

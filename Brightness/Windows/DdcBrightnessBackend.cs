@@ -44,6 +44,22 @@ public sealed class DdcBrightnessBackend : IBrightnessBackend
         return count;
     }
 
+    public int? GetBrightness(string targetKey)
+    {
+        int? result = null;
+        ForEachDdcMonitor((deviceName, i, m) =>
+        {
+            if (result != null || !string.Equals($"{deviceName}#{i}", targetKey, StringComparison.Ordinal))
+                return;
+
+            if (!MonitorNative.GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out uint cur, out uint max) || max <= min)
+                return;
+
+            result = (int)Math.Round((cur - min) * 100.0 / (max - min));
+        });
+        return result;
+    }
+
     private static void ForEachDdcMonitor(Action<string, int, MonitorNative.PHYSICAL_MONITOR> action)
     {
         var monitors = new List<IntPtr>();

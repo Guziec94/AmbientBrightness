@@ -63,4 +63,28 @@ public sealed class WmiBrightnessBackend : IBrightnessBackend
         }
         catch { return 0; }
     }
+
+    public int? GetBrightness(string targetKey)
+    {
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                new ManagementScope(@"root\WMI"),
+                new ObjectQuery("SELECT * FROM WmiMonitorBrightness"));
+
+            foreach (ManagementObject obj in searcher.Get())
+            {
+                using (obj)
+                {
+                    string instance = obj["InstanceName"]?.ToString() ?? "";
+                    if (!string.Equals(instance, targetKey, StringComparison.Ordinal))
+                        continue;
+
+                    return Convert.ToInt32(obj["CurrentBrightness"]);
+                }
+            }
+        }
+        catch { /* brak WMI lub brak ekranu laptopa */ }
+        return null;
+    }
 }

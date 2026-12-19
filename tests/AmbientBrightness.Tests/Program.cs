@@ -47,6 +47,55 @@ void Check(bool condition, string name)
         "EvaluateCurve handles duplicate Luma step without NaN");
 }
 
+// ---------- AppSettings.GetMonitorProfile ----------
+{
+    var withProfiles = new AppSettings
+    {
+        MonitorProfiles = new Dictionary<string, MonitorProfile>(StringComparer.Ordinal)
+        {
+            ["ddc:A#0"] = new MonitorProfile
+            {
+                Enabled = false,
+                Curve = new List<CurvePoint> { new(10, 5), new(200, 95) }
+            }
+        }
+    };
+    var saved = withProfiles.GetMonitorProfile("ddc:A#0");
+    Check(!saved.Enabled && saved.Curve.Count == 2 && saved.Curve[0] == new CurvePoint(10, 5),
+        "GetMonitorProfile returns saved profile from MonitorProfiles");
+
+    var legacyAll = new AppSettings
+    {
+        SelectedMonitor = AppSettings.AllMonitors,
+        Curve = new List<CurvePoint> { new(30, 15), new(180, 90) }
+    };
+    var pAll = legacyAll.GetMonitorProfile("ddc:X#0");
+    Check(pAll.Enabled && pAll.Curve.Count == 2 && pAll.Curve[1] == new CurvePoint(180, 90),
+        "GetMonitorProfile migrates legacy AllMonitors as enabled with copied curve");
+    pAll.Curve[0] = new CurvePoint(0, 0);
+    Check(legacyAll.Curve[0] == new CurvePoint(30, 15),
+        "GetMonitorProfile returns a copy of legacy curve");
+
+    var legacySingle = new AppSettings
+    {
+        SelectedMonitor = "ddc:A#0",
+        Curve = new List<CurvePoint> { new(20, 10), new(150, 80) }
+    };
+    Check(legacySingle.GetMonitorProfile("ddc:A#0").Enabled,
+        "GetMonitorProfile enables matching legacy SelectedMonitor");
+    Check(!legacySingle.GetMonitorProfile("ddc:B#0").Enabled,
+        "GetMonitorProfile disables non-matching legacy SelectedMonitor");
+
+    var legacyShortCurve = new AppSettings
+    {
+        SelectedMonitor = AppSettings.AllMonitors,
+        Curve = new List<CurvePoint> { new(50, 50) }
+    };
+    var fallback = legacyShortCurve.GetMonitorProfile("ddc:Z#0");
+    Check(fallback.Curve.Count == 2 && fallback.Curve[0] == new CurvePoint(25, 10) && fallback.Curve[1] == new CurvePoint(140, 100),
+        "GetMonitorProfile falls back to default 2-point curve when legacy curve has < 2 points");
+}
+
 // ---------- LinuxV4l2Interop.ParseResolutions ----------
 {
     const string v4l2Output = """
@@ -105,6 +154,16 @@ void Check(bool condition, string name)
         "ParseDisplays extracts model name");
     Check(displays[1].Id == "ddcutil:2" && displays[1].DisplayName == "External monitor (#2)",
         "ParseDisplays falls back to localized external monitor label");
+}
+
+// ---------- LinuxDdcBackend.ParseVcpBrightness ----------
+{
+    Check(LinuxDdcBackend.ParseVcpBrightness("VCP 10 C 50 100") == 50,
+        "ParseVcpBrightness parses 50/100");
+    Check(LinuxDdcBackend.ParseVcpBrightness("VCP 10 C 128 255") == 50,
+        "ParseVcpBrightness scales non-100 max");
+    Check(LinuxDdcBackend.ParseVcpBrightness("VCP 12 C 70 100") is null,
+        "ParseVcpBrightness ignores other VCP features");
 }
 
 Console.WriteLine($"\nALL {passed} CHECKS PASSED.");

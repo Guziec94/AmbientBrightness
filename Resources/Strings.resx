@@ -17,7 +17,6 @@
   <data name="GitHubUrl" xml:space="preserve"><value>https://github.com/Guziec94</value></data>
 
   <data name="Common_Save" xml:space="preserve"><value>Zapisz</value></data>
-  <data name="Common_Apply" xml:space="preserve"><value>Zastosuj</value></data>
   <data name="Common_Ok" xml:space="preserve"><value>OK</value></data>
   <data name="Common_Yes" xml:space="preserve"><value>Tak</value></data>
   <data name="Common_No" xml:space="preserve"><value>Nie</value></data>
@@ -49,16 +48,38 @@ Możesz spróbować włączyć opcję „Współdzielenie kamery wielu aplikacjo
   <data name="Settings_AutoAdjust" xml:space="preserve"><value>Automatyczna regulacja</value></data>
   <data name="Settings_StartWithSystem" xml:space="preserve"><value>Uruchamiaj z systemem</value></data>
   <data name="Settings_Interval" xml:space="preserve"><value>Interwał pomiaru (s)</value></data>
+  <data name="Settings_BenchmarkTooltip" xml:space="preserve"><value>Test szybkości zmiany jasności monitora (proponuje minimalny interwał)</value></data>
+  <data name="Settings_BenchmarkTitle" xml:space="preserve"><value>Test szybkości monitora</value></data>
+  <data name="Settings_BenchmarkFailed" xml:space="preserve"><value>Nie udało się zmienić jasności monitora podczas testu.</value></data>
+  <data name="Settings_BenchmarkResult" xml:space="preserve"><value>Monitor: {0}
+Średni czas: {1:F0} ms  |  Maks.: {2:F0} ms
+Potwierdzone kroki: {3}/{4}
+
+Zalecany minimalny interwał: {5} s.
+Ustawić tę wartość?</value></data>
   <data name="Settings_Smoothing" xml:space="preserve"><value>Wygładzanie (EMA)</value></data>
+  <data name="Settings_SmoothingTooltip" xml:space="preserve"><value>Współczynnik uśredniania kolejnych pomiarów (0.05–1.00).
+• Mniejsza wartość → wolniejsze, płynniejsze zmiany jasności (lepiej tłumi nagłe skoki, np. cień).
+• Większa wartość → szybsza reakcja (1.00 = brak wygładzania).</value></data>
   <data name="Settings_Hysteresis" xml:space="preserve"><value>Histereza (%)</value></data>
+  <data name="Settings_HysteresisTooltip" xml:space="preserve"><value>Minimalna różnica jasności (%) wymagana do zmiany ustawienia monitora (0–20%).
+• Mniejsza wartość → częstsze, dokładniejsze korekty (0 = reakcja na każdą zmianę o 1%).
+• Większa wartość → rzadsze zmiany i brak migotania przy drobnych wahaniach światła.</value></data>
   <data name="Settings_Camera" xml:space="preserve"><value>Kamera</value></data>
   <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
+  <data name="Settings_MonitorEnabled" xml:space="preserve"><value>Kontroluj jasność monitora</value></data>
+  <data name="Settings_NoMonitors" xml:space="preserve"><value>Brak wykrytych obsługiwanych monitorów</value></data>
   <data name="Settings_Theme" xml:space="preserve"><value>Motyw</value></data>
   <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
   <data name="Settings_ThemeLight" xml:space="preserve"><value>Jasny</value></data>
   <data name="Settings_ThemeDark" xml:space="preserve"><value>Ciemny</value></data>
   <data name="Settings_Language" xml:space="preserve"><value>Język</value></data>
-  <data name="Settings_CurveLabel" xml:space="preserve"><value>Krzywa (X: jasność kamery 0–255, Y: monitor %; LPM dodaj/zaznacz, PPM/Del usuń, strzałki ±1, Shift ±5):</value></data>
+  <data name="Settings_CurveLabel" xml:space="preserve"><value>Krzywa jasności
+• Oś X: jasność z kamery (0–255)
+• Oś Y: jasność monitora (0–100%)
+• LPM: dodaj / zaznacz / przesuń punkt
+• PPM lub Del: usuń punkt (min. 2)
+• Strzałki: ±1 (z Shift: ±5)</value></data>
   <data name="Settings_MeasureHeader" xml:space="preserve"><value>Test odczytu:</value></data>
   <data name="Settings_Measure" xml:space="preserve"><value>Odczytaj</value></data>
   <data name="Settings_Continuous" xml:space="preserve"><value>Ciągły odczyt jasności</value></data>
@@ -70,7 +91,6 @@ Możesz spróbować włączyć opcję „Współdzielenie kamery wielu aplikacjo
   <data name="Settings_DebugNoData" xml:space="preserve"><value>Brak danych — wykonaj odczyt.</value></data>
   <data name="Settings_NoCameras" xml:space="preserve"><value>Brak wykrytych kamer</value></data>
   <data name="Settings_AboutTooltip" xml:space="preserve"><value>O programie</value></data>
-  <data name="Settings_CurveTooClose" xml:space="preserve"><value>Skrajne punkty krzywej są zbyt blisko siebie. Popraw krzywą.</value></data>
 
   <data name="CameraSettings_Title" xml:space="preserve"><value>Ustawienia kamery</value></data>
   <data name="CameraSettings_Resolution" xml:space="preserve"><value>Rozdzielczość</value></data>
@@ -90,6 +110,8 @@ Możesz spróbować włączyć opcję „Współdzielenie kamery wielu aplikacjo
 
   <data name="About_Title" xml:space="preserve"><value>O programie – AmbientBrightness</value></data>
   <data name="About_Description" xml:space="preserve"><value>Aplikacja w trayu (Windows / Linux), która mierzy jasność otoczenia kamerą i automatycznie reguluje jasność monitora według ustawionej krzywej.</value></data>
+  <data name="About_SupportText" xml:space="preserve"><value>Spodobała się aplikacja? Postaw mi kawę:</value></data>
+  <data name="PayPalUrl" xml:space="preserve"><value>https://www.paypal.com/paypalme/Guziec94</value></data>
 
   <data name="Monitor_All" xml:space="preserve"><value>Wszystkie monitory</value></data>
   <data name="Monitor_Builtin" xml:space="preserve"><value>Ekran wbudowany</value></data>

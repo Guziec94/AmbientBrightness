@@ -27,20 +27,24 @@ public sealed class TrayApp : IDisposable
     private readonly WindowIcon _iconBusy = TrayIconFactory.Gray();
 
     private int _resolvedCameraIndex;
+    private int _lastCameraIndex;
+    private string _lastCameraName = "";
     private bool _cameraDirty;
-    private List<CurvePoint> _effectiveCurve;
+    private List<(string Id, bool Enabled, List<CurvePoint> Curve)> _activeProfiles = new();
+    private readonly Dictionary<string, int> _lastAppliedByMonitor = new(StringComparer.Ordinal);
     private double? _smoothed;
-    private int _lastApplied = -1;
+    private int _lastAppliedSummary = -1;
     private bool _isBusyIcon;
     private bool _disposed;
     private SettingsWindow? _window;
     private AboutWindow? _aboutWindow;
+    private bool _openingSettings;
 
     public TrayApp(IClassicDesktopStyleApplicationLifetime desktop, AppSettings settings)
     {
         _desktop = desktop;
         _s = settings;
-        _effectiveCurve = BrightnessMapper.GetEffectiveCurve(_s);
+        RefreshActiveProfiles();
 
         _autoItem = new NativeMenuItem(Strings.Tray_Auto)
         {
@@ -88,6 +92,8 @@ public sealed class TrayApp : IDisposable
         _tray.Clicked += (_, _) => ShowSettings();
 
         _resolvedCameraIndex = CameraPlatform.ResolveCameraIndex(_s.CameraName, _s.CameraIndex);
+        _lastCameraIndex = _s.CameraIndex;
+        _lastCameraName = _s.CameraName;
         Dispatcher.UIThread.Post(() => _ = RunLoopAsync(), DispatcherPriority.Background);
     }
 
@@ -97,16 +103,27 @@ public sealed class TrayApp : IDisposable
         {
             while (!_cts.IsCancellationRequested)
             {
-                bool ok = false;
-                if (_s.Enabled) ok = await CycleAsync();
+                if (!_s.Enabled || CameraLightSensor.PreviewActive || BrightnessController.BenchmarkActive)
+                {
+                    await DelayInterruptibleAsync(TimeSpan.FromMilliseconds(500));
+                    continue;
+                }
+
+                if (_gate.CurrentCount == 0)
+                {
+                    await DelayInterruptibleAsync(TimeSpan.FromMilliseconds(100));
+                    continue;
+                }
+
+                bool ok = await CycleAsync();
 
                 int interval = Math.Max(0, _s.IntervalSeconds);
                 if (interval > 0)
                     await DelayInterruptibleAsync(TimeSpan.FromSeconds(interval));
-                else if (!_s.Enabled)
-                    await DelayInterruptibleAsync(TimeSpan.FromMilliseconds(500));
                 else if (!ok)
                     await DelayInterruptibleAsync(TimeSpan.FromSeconds(3));
+                else
+                    await DelayInterruptibleAsync(TimeSpan.FromMilliseconds(20));
             }
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
@@ -129,7 +146,7 @@ public sealed class TrayApp : IDisposable
 
     private async Task<bool> CycleAsync(bool force = false)
     {
-        if (CameraLightSensor.PreviewActive) return true;
+        if (CameraLightSensor.PreviewActive || BrightnessController.BenchmarkActive) return true;
         if (!await _gate.WaitAsync(force ? -1 : 0)) return true;
         try
         {
@@ -146,7 +163,7 @@ public sealed class TrayApp : IDisposable
             {
                 _resolvedCameraIndex = CameraPlatform.ResolveCameraIndex(_s.CameraName, _s.CameraIndex);
                 SetBusyState(true);
-                SetTip(_lastApplied >= 0 ? Strings.Tray_CameraBusyTip(_lastApplied) : Strings.Tray_CameraUnavailable);
+                SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
                 return false;
             }
 
@@ -155,16 +172,39 @@ public sealed class TrayApp : IDisposable
             double w = Math.Clamp(_s.Smoothing, 0.05, 1.0);
             _smoothed = _smoothed is null ? raw : _smoothed * (1 - w) + raw * w;
 
-            int target = (int)Math.Round(BrightnessMapper.EvaluateCurve(_effectiveCurve, _smoothed.Value));
             int hysteresis = Math.Clamp(_s.Hysteresis, 0, 20);
-
-            if (force || _lastApplied < 0 || Math.Abs(target - _lastApplied) >= hysteresis)
+            var enabledProfiles = _activeProfiles.Where(p => p.Enabled).ToList();
+            if (enabledProfiles.Count == 0)
             {
-                int n = await Task.Run(() => BrightnessController.Apply(target, _s.SelectedMonitor));
-                if (n > 0) _lastApplied = target;
+                SetTip(Strings.Tray_StatusTip(_smoothed.Value, _lastAppliedSummary >= 0 ? _lastAppliedSummary : 0));
+                return true;
             }
 
-            SetTip(Strings.Tray_StatusTip(_smoothed.Value, _lastApplied >= 0 ? _lastApplied : target));
+            var appliedPercents = new List<int>(enabledProfiles.Count);
+            foreach (var (id, _, curve) in enabledProfiles)
+            {
+                int target = (int)Math.Round(BrightnessMapper.EvaluateCurve(curve, _smoothed.Value));
+                bool hasLast = _lastAppliedByMonitor.TryGetValue(id, out int last);
+
+                if (force || !hasLast || Math.Abs(target - last) >= hysteresis)
+                {
+                    int n = await Task.Run(() => BrightnessController.Apply(target, id));
+                    if (n > 0)
+                    {
+                        _lastAppliedByMonitor[id] = target;
+                        last = target;
+                        hasLast = true;
+                    }
+                }
+
+                appliedPercents.Add(hasLast ? last : target);
+            }
+
+            _lastAppliedSummary = appliedPercents[0];
+            if (appliedPercents.Count == 1)
+                SetTip(Strings.Tray_StatusTip(_smoothed.Value, appliedPercents[0]));
+            else
+                SetTip($"{_smoothed:F0}/255 → {string.Join(" / ", appliedPercents.Select(p => $"{p}%"))}");
             return true;
         }
         finally
@@ -186,29 +226,66 @@ public sealed class TrayApp : IDisposable
 
     private void ShowSettings()
     {
-        if (_window != null)
+        if (_openingSettings) return;
+
+        var existing = _window ?? _desktop.Windows.OfType<SettingsWindow>().FirstOrDefault();
+        if (existing != null)
         {
-            ActivateWindow(_window);
+            _window = existing;
+            ActivateWindow(existing);
             return;
         }
 
-        _window = new SettingsWindow(_s, MeasureRawAsync, reloadWindow =>
+        _openingSettings = true;
+        try
         {
-            _autoItem.IsChecked = _s.Enabled;
-            RefreshMenuStrings();
-            _effectiveCurve = BrightnessMapper.GetEffectiveCurve(_s);
-            _cameraDirty = true;
-            _smoothed = null;
-            _lastApplied = -1;
-            WakeLoop();
-            if (reloadWindow)
+            var win = new SettingsWindow(_s, MeasureRawAsync, reloadWindow =>
             {
-                _window?.ForceClose();
-                Dispatcher.UIThread.Post(ShowSettings);
-            }
-        }, _icon);
-        _window.Closed += (_, _) => _window = null;
-        _window.Show();
+                _autoItem.IsChecked = _s.Enabled;
+                RefreshMenuStrings();
+                RefreshActiveProfiles();
+                if (_lastCameraIndex != _s.CameraIndex || !string.Equals(_lastCameraName, _s.CameraName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _lastCameraIndex = _s.CameraIndex;
+                    _lastCameraName = _s.CameraName;
+                    _cameraDirty = true;
+                }
+                _smoothed = null;
+                _lastAppliedByMonitor.Clear();
+                _lastAppliedSummary = -1;
+                WakeLoop();
+                if (reloadWindow)
+                {
+                    var old = _window;
+                    _window = null;
+                    old?.ForceClose();
+                    Dispatcher.UIThread.Post(ShowSettings);
+                }
+            }, _icon);
+            win.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_window, win))
+                    _window = null;
+            };
+            _window = win;
+            win.Show();
+        }
+        finally
+        {
+            _openingSettings = false;
+        }
+    }
+
+    private void RefreshActiveProfiles()
+    {
+        var monitors = BrightnessController.ListIndividualMonitors();
+        _activeProfiles = monitors
+            .Select(m =>
+            {
+                var profile = _s.GetMonitorProfile(m.Id);
+                return (m.Id, profile.Enabled, BrightnessMapper.GetEffectiveCurve(profile.Curve));
+            })
+            .ToList();
     }
 
     private void RefreshMenuStrings()
@@ -229,9 +306,14 @@ public sealed class TrayApp : IDisposable
             return;
         }
 
-        _aboutWindow = new AboutWindow(_icon);
-        _aboutWindow.Closed += (_, _) => _aboutWindow = null;
-        _aboutWindow.Show();
+        var about = new AboutWindow(_icon);
+        about.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_aboutWindow, about))
+                _aboutWindow = null;
+        };
+        _aboutWindow = about;
+        about.Show();
     }
 
     private static void ActivateWindow(Window window)

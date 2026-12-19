@@ -17,6 +17,14 @@ public sealed class SettingsWindow : Window
         public override string ToString() => Label;
     }
 
+    private sealed class MonitorTabState
+    {
+        public required string Id { get; init; }
+        public required string DisplayName { get; init; }
+        public required CheckBox EnabledCheckBox { get; init; }
+        public required CurveEditorControl Curve { get; init; }
+    }
+
     private static readonly ThemeOption[] LanguageOptions =
     {
         new("pl", "Polski"),
@@ -25,11 +33,26 @@ public sealed class SettingsWindow : Window
 
     private readonly AppSettings _s;
     private readonly Func<int, bool, Task<double?>> _measure;
-    private readonly Action<bool> _onSaved;
+    private readonly Action<bool> _onChanged;
 
     private readonly CheckBox _chkAuto = new() { Content = Strings.Settings_AutoAdjust };
     private readonly CheckBox _chkStartup = new() { Content = Strings.Settings_StartWithSystem };
     private readonly NumericUpDown _numInterval = new() { Minimum = 0, Maximum = 600, Increment = 1, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Button _btnBenchmark = new()
+    {
+        Content = new PathIcon
+        {
+            Width = 16,
+            Height = 16,
+            Data = Geometry.Parse("M13,2L3,14H12L11,22L21,10H12L13,2Z"),
+        },
+        Width = 34,
+        Height = 32,
+        Padding = new Thickness(0),
+        Margin = new Thickness(6, 0, 0, 0),
+        HorizontalContentAlignment = HorizontalAlignment.Center,
+        VerticalContentAlignment = VerticalAlignment.Center,
+    };
     private readonly NumericUpDown _numSmoothing = new() { Minimum = 0.05m, Maximum = 1.0m, Increment = 0.05m, FormatString = "0.00", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly NumericUpDown _numHysteresis = new() { Minimum = 0, Maximum = 20, Increment = 1, FormatString = "0", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _cmbCamera = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -48,10 +71,11 @@ public sealed class SettingsWindow : Window
         HorizontalContentAlignment = HorizontalAlignment.Center,
         VerticalContentAlignment = VerticalAlignment.Center,
     };
-    private readonly ComboBox _cmbMonitor = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TabControl _tabsMonitors = new();
+    private readonly List<MonitorTabState> _monitorTabs = new();
+    private readonly TextBlock _lblNoMonitors = new() { Text = Strings.Settings_NoMonitors, Opacity = 0.75, IsVisible = false };
     private readonly ComboBox _cmbTheme = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _cmbLanguage = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = LanguageOptions };
-    private readonly CurveEditorControl _curve = new();
     private readonly Button _btnMeasure = new() { Content = Strings.Settings_Measure, MinWidth = 76, HorizontalContentAlignment = HorizontalAlignment.Center };
     private readonly CheckBox _chkContinuous = new() { Content = Strings.Settings_Continuous, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _lblReading = new() { Text = Strings.Settings_ReadingEmpty };
@@ -64,21 +88,13 @@ public sealed class SettingsWindow : Window
 
     private double? _lastMeasured;
     private CancellationTokenSource? _liveCts;
-    private bool _saved;
-    private bool _forceClose;
-    private bool _initialStartup;
-    private int _initialCameraIndex;
-    private string _initialCameraName = "";
-    private string _initialMonitorId = "";
-    private string _initialTheme = "system";
-    private string _initialLanguage = "pl";
-    private List<CurvePoint> _initialCurve = new();
+    private bool _loading = true;
 
-    public SettingsWindow(AppSettings s, Func<int, bool, Task<double?>> measure, Action<bool> onSaved, WindowIcon? icon)
+    public SettingsWindow(AppSettings s, Func<int, bool, Task<double?>> measure, Action<bool> onChanged, WindowIcon? icon)
     {
         _s = s;
         _measure = measure;
-        _onSaved = onSaved;
+        _onChanged = onChanged;
 
         Title = Strings.Settings_Title;
         Icon = icon;
@@ -90,11 +106,19 @@ public sealed class SettingsWindow : Window
 
         // Grupa 1: Wygląd i język
         var appearanceBody = new StackPanel { Spacing = 8 };
-        appearanceBody.Children.Add(new TextBlock
+        var appearanceHeader = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        appearanceHeader.Children.Add(new TextBlock
         {
             Text = Strings.Settings_GroupAppearance,
             FontWeight = FontWeight.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
         });
+        ToolTip.SetTip(_btnAbout, Strings.Settings_AboutTooltip);
+        _btnAbout.Width = 26;
+        _btnAbout.Height = 26;
+        Grid.SetColumn(_btnAbout, 1);
+        appearanceHeader.Children.Add(_btnAbout);
+        appearanceBody.Children.Add(appearanceHeader);
 
         var appearanceGrid = new Grid
         {
@@ -119,28 +143,28 @@ public sealed class SettingsWindow : Window
         var brightnessGrid = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,Auto,Auto"),
         };
-        UiHelpers.AddRow(brightnessGrid, 0, Strings.Settings_Interval, _numInterval, bottomMargin: 8);
-        UiHelpers.AddRow(brightnessGrid, 1, Strings.Settings_Smoothing, _numSmoothing, bottomMargin: 8);
-        UiHelpers.AddRow(brightnessGrid, 2, Strings.Settings_Hysteresis, _numHysteresis, bottomMargin: 8);
+        ToolTip.SetTip(_btnBenchmark, Strings.Settings_BenchmarkTooltip);
+        var intervalRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        intervalRow.Children.Add(_numInterval);
+        Grid.SetColumn(_btnBenchmark, 1);
+        intervalRow.Children.Add(_btnBenchmark);
+        UiHelpers.AddRow(brightnessGrid, 0, Strings.Settings_Interval, intervalRow, bottomMargin: 8);
+        UiHelpers.AddRow(brightnessGrid, 1, Strings.Settings_Smoothing, _numSmoothing, bottomMargin: 8, tooltip: Strings.Settings_SmoothingTooltip);
+        UiHelpers.AddRow(brightnessGrid, 2, Strings.Settings_Hysteresis, _numHysteresis, bottomMargin: 8, tooltip: Strings.Settings_HysteresisTooltip);
 
         var camRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         camRow.Children.Add(_cmbCamera);
         Grid.SetColumn(_btnCameraSettings, 1);
         camRow.Children.Add(_btnCameraSettings);
-        UiHelpers.AddRow(brightnessGrid, 3, Strings.Settings_Camera, camRow, bottomMargin: 8);
-
-        UiHelpers.AddRow(brightnessGrid, 4, Strings.Settings_Monitor, _cmbMonitor, bottomMargin: 0);
+        UiHelpers.AddRow(brightnessGrid, 3, Strings.Settings_Camera, camRow, bottomMargin: 0);
         brightnessBody.Children.Add(brightnessGrid);
 
-        brightnessBody.Children.Add(new TextBlock
-        {
-            Text = Strings.Settings_CurveLabel,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 4, 0, 0),
-        });
-        brightnessBody.Children.Add(_curve);
+        _tabsMonitors.Margin = new Thickness(0, 6, 0, 0);
+        _tabsMonitors.SelectionChanged += (_, _) => UpdateReadingLabel();
+        brightnessBody.Children.Add(_tabsMonitors);
+        brightnessBody.Children.Add(_lblNoMonitors);
         root.Children.Add(UiHelpers.MakeGroup(brightnessBody));
 
         // Sekcja zwijana: Pomiar bieżących warunków (domyślnie ukryta)
@@ -162,25 +186,6 @@ public sealed class SettingsWindow : Window
         root.Children.Add(_btnToggleMeasure);
         root.Children.Add(_measureContent);
 
-        var footerActions = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8,
-            Margin = new Thickness(0, 4, 0, 0),
-        };
-        ToolTip.SetTip(_btnAbout, Strings.Settings_AboutTooltip);
-        _btnAbout.Width = 32;
-        _btnAbout.Height = 32;
-        var apply = new Button { Content = Strings.Common_Apply, MinWidth = 84, HorizontalContentAlignment = HorizontalAlignment.Center };
-        apply.Click += async (_, _) => await SaveAsync(closeAfter: false);
-        var save = new Button { Content = Strings.Common_Save, MinWidth = 84, HorizontalContentAlignment = HorizontalAlignment.Center };
-        save.Click += async (_, _) => await SaveAsync(closeAfter: true);
-        footerActions.Children.Add(_btnAbout);
-        footerActions.Children.Add(apply);
-        footerActions.Children.Add(save);
-        root.Children.Add(footerActions);
-
         Content = root;
 
         _chkAuto.IsChecked = _s.Enabled;
@@ -200,19 +205,39 @@ public sealed class SettingsWindow : Window
         _cmbTheme.SelectedIndex = themeIdx >= 0 ? themeIdx : 0;
         int langIdx = Array.FindIndex(LanguageOptions, l => string.Equals(l.Id, _s.Language, StringComparison.OrdinalIgnoreCase));
         _cmbLanguage.SelectedIndex = langIdx >= 0 ? langIdx : 0;
-        _curve.SetPoints(BrightnessMapper.GetEffectiveCurve(_s));
-        CaptureInitialSnapshot();
+        _loading = false;
 
+        _chkAuto.IsCheckedChanged += (_, _) => SaveAndNotify();
+        _chkStartup.IsCheckedChanged += (_, _) =>
+        {
+            if (_loading) return;
+            try { Autostart.Set(_chkStartup.IsChecked == true); } catch { /* brak dostępu do rejestru */ }
+        };
+        _numInterval.ValueChanged += (_, _) => SaveAndNotify();
+        _numSmoothing.ValueChanged += (_, _) => SaveAndNotify();
+        _numHysteresis.ValueChanged += (_, _) => SaveAndNotify();
+        _cmbCamera.SelectionChanged += (_, _) => SaveAndNotify();
         _cmbTheme.SelectionChanged += (_, _) =>
         {
+            if (_loading) return;
             if (_cmbTheme.SelectedItem is ThemeOption opt)
                 App.ApplyTheme(opt.Id);
+            SaveAndNotify();
+        };
+        _cmbLanguage.SelectionChanged += (_, _) =>
+        {
+            if (_loading) return;
+            if (_cmbLanguage.SelectedItem is ThemeOption opt)
+            {
+                Strings.SetLanguage(opt.Id);
+                SaveAndNotify(reloadWindow: true);
+            }
         };
 
-        _curve.CurveChanged += UpdateReadingLabel;
         _btnMeasure.Click += async (_, _) => await DoMeasure();
         _chkContinuous.IsCheckedChanged += (_, _) => ToggleContinuous();
         _chkDebug.IsCheckedChanged += (_, _) => ToggleDebug();
+        _btnBenchmark.Click += async (_, _) => await RunBenchmarkAsync();
         _btnCameraSettings.Click += async (_, _) => await OpenCameraSettingsAsync();
         _btnAbout.Click += async (_, _) =>
         {
@@ -224,12 +249,10 @@ public sealed class SettingsWindow : Window
         {
             if (e.Key == Key.Escape) { Close(); e.Handled = true; }
         };
-        Closing += OnClosing;
         Closed += (_, _) =>
         {
             StopContinuous();
             CameraLightSensor.CaptureDebug = false;
-            if (!_saved) App.ApplyTheme(_initialTheme);
         };
     }
 
@@ -261,16 +284,98 @@ public sealed class SettingsWindow : Window
             _cmbCamera.SelectedIndex = camIdx >= 0 ? camIdx : 0;
         }
 
-        var monitors = BrightnessController.ListMonitors();
-        _cmbMonitor.ItemsSource = monitors;
-        int monIdx = monitors.FindIndex(m => string.Equals(m.Id, _s.SelectedMonitor, StringComparison.Ordinal));
-        _cmbMonitor.SelectedIndex = monIdx >= 0 ? monIdx : 0;
+        var monitors = BrightnessController.ListIndividualMonitors();
+        _monitorTabs.Clear();
+        _tabsMonitors.Items.Clear();
+
+        if (monitors.Count == 0)
+        {
+            _tabsMonitors.IsVisible = false;
+            _lblNoMonitors.IsVisible = true;
+            _btnBenchmark.IsEnabled = false;
+            return;
+        }
+
+        _tabsMonitors.IsVisible = true;
+        _lblNoMonitors.IsVisible = false;
+        _btnBenchmark.IsEnabled = true;
+
+        foreach (var mon in monitors)
+        {
+            var profile = _s.GetMonitorProfile(mon.Id);
+            var curve = new CurveEditorControl();
+            curve.SetPoints(BrightnessMapper.GetEffectiveCurve(profile.Curve));
+            curve.CurveChanged += () =>
+            {
+                UpdateReadingLabel();
+                SaveAndNotify();
+            };
+
+            var chk = new CheckBox
+            {
+                Content = Strings.Settings_MonitorEnabled,
+                IsChecked = profile.Enabled,
+            };
+            void ApplyEnabledVisual()
+            {
+                bool on = chk.IsChecked == true;
+                curve.IsEnabled = on;
+                curve.Opacity = on ? 1.0 : 0.45;
+            }
+            chk.IsCheckedChanged += (_, _) =>
+            {
+                ApplyEnabledVisual();
+                SaveAndNotify();
+            };
+            ApplyEnabledVisual();
+
+            ToolTip.SetTip(curve, Strings.Settings_CurveLabel);
+
+            var body = new StackPanel { Spacing = 6 };
+            body.Children.Add(chk);
+            body.Children.Add(curve);
+
+            var framedBody = UiHelpers.MakeGroup(body);
+            framedBody.Margin = new Thickness(0, 4, 0, 0);
+
+            var headerText = new TextBlock
+            {
+                Text = mon.DisplayName,
+                FontSize = 13,
+                FontWeight = FontWeight.Normal,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 170,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            ToolTip.SetTip(headerText, mon.DisplayName);
+
+            _tabsMonitors.Items.Add(new TabItem
+            {
+                Header = headerText,
+                Content = framedBody,
+                FontSize = 13,
+                MinHeight = 30,
+                Padding = new Thickness(10, 4),
+            });
+            _monitorTabs.Add(new MonitorTabState
+            {
+                Id = mon.Id,
+                DisplayName = mon.DisplayName,
+                EnabledCheckBox = chk,
+                Curve = curve,
+            });
+        }
+
+        _tabsMonitors.SelectedIndex = 0;
     }
 
     private void UpdateReadingLabel()
     {
-        if (_lastMeasured is { } v)
-            _lblReading.Text = Strings.Settings_ReadingValue(v, Math.Round(BrightnessMapper.EvaluateCurve(_curve.Points, v)));
+        if (_lastMeasured is not { } v) return;
+        int idx = _tabsMonitors.SelectedIndex;
+        var curve = idx >= 0 && idx < _monitorTabs.Count ? _monitorTabs[idx].Curve : _monitorTabs.FirstOrDefault()?.Curve;
+        if (curve == null) return;
+        _lblReading.Text = Strings.Settings_ReadingValue(v, Math.Round(BrightnessMapper.EvaluateCurve(curve.Points, v)));
     }
 
     private async Task<bool> MeasureOnceAsync(bool keepOpen)
@@ -281,7 +386,8 @@ public sealed class SettingsWindow : Window
         if (!IsVisible) return false;
 
         _lastMeasured = val;
-        _curve.CurrentLuma = val;
+        foreach (var tab in _monitorTabs)
+            tab.Curve.CurrentLuma = val;
         if (val is null)
         {
             _lblReading.Text = Strings.Settings_ReadingUnavailable;
@@ -313,6 +419,37 @@ public sealed class SettingsWindow : Window
         _lblReading.Text = Strings.Settings_ReadingMeasuring;
         try { await MeasureOnceAsync(keepOpen: false); }
         finally { if (IsVisible && _chkContinuous.IsChecked != true) _btnMeasure.IsEnabled = true; }
+    }
+
+    private async Task RunBenchmarkAsync()
+    {
+        int idx = _tabsMonitors.SelectedIndex;
+        var tab = idx >= 0 && idx < _monitorTabs.Count ? _monitorTabs[idx] : _monitorTabs.FirstOrDefault();
+        if (tab == null) return;
+
+        _btnBenchmark.IsEnabled = false;
+        try
+        {
+            var res = await Task.Run(() => BrightnessController.RunBenchmark(tab.Id));
+            if (!IsVisible) return;
+
+            if (!res.Success)
+            {
+                await DialogWindow.ShowInfoAsync(this, Strings.Settings_BenchmarkTitle, Strings.Settings_BenchmarkFailed, Icon);
+                return;
+            }
+
+            string msg = Strings.Settings_BenchmarkResult(
+                tab.DisplayName, res.AvgMs, res.MaxMs, res.VerifiedSteps, res.TotalSteps, res.RecommendedIntervalSeconds);
+            bool apply = await DialogWindow.ConfirmAsync(this, Strings.Settings_BenchmarkTitle, msg, Icon);
+            if (apply)
+                _numInterval.Value = res.RecommendedIntervalSeconds;
+        }
+        finally
+        {
+            if (IsVisible && _monitorTabs.Count > 0)
+                _btnBenchmark.IsEnabled = true;
+        }
     }
 
     private void ToggleContinuous()
@@ -374,91 +511,12 @@ public sealed class SettingsWindow : Window
         if (wasLive && IsVisible) _chkContinuous.IsChecked = true;
     }
 
-    private bool HasUnsavedChanges()
+    internal void ForceClose() => Close();
+
+    private void SaveAndNotify(bool reloadWindow = false)
     {
-        if ((_chkAuto.IsChecked == true) != _s.Enabled) return true;
-        if ((_chkStartup.IsChecked == true) != _initialStartup) return true;
-        if ((int)Math.Round(_numInterval.Value ?? 0) != Math.Clamp(_s.IntervalSeconds, 0, 600)) return true;
-        if (Math.Abs((double)(_numSmoothing.Value ?? 0.5m) - Math.Clamp(_s.Smoothing, 0.05, 1.0)) > 0.001) return true;
-        if ((int)Math.Round(_numHysteresis.Value ?? 0) != Math.Clamp(_s.Hysteresis, 0, 20)) return true;
+        if (_loading) return;
 
-        int camIdx = _cmbCamera.SelectedItem is CameraDevice c ? c.Index : _initialCameraIndex;
-        string camName = _cmbCamera.SelectedItem is CameraDevice c2 ? c2.Name : _initialCameraName;
-        if (camIdx != _initialCameraIndex || !string.Equals(camName, _initialCameraName, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        string monId = _cmbMonitor.SelectedItem is MonitorOption m ? m.Id : _initialMonitorId;
-        if (!string.Equals(monId, _initialMonitorId, StringComparison.Ordinal))
-            return true;
-
-        string themeId = _cmbTheme.SelectedItem is ThemeOption t ? t.Id : _initialTheme;
-        if (!string.Equals(themeId, _initialTheme, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        string langId = _cmbLanguage.SelectedItem is ThemeOption l ? l.Id : _initialLanguage;
-        if (!string.Equals(langId, _initialLanguage, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return !_curve.Points.OrderBy(p => p.Luma).SequenceEqual(_initialCurve);
-    }
-
-    internal void ForceClose()
-    {
-        _forceClose = true;
-        Close();
-    }
-
-    private async void OnClosing(object? sender, WindowClosingEventArgs e)
-    {
-        if (!_forceClose && !_saved && HasUnsavedChanges())
-        {
-            e.Cancel = true;
-            bool discard = await DialogWindow.ConfirmAsync(
-                this,
-                Title ?? Strings.Settings_Title,
-                Strings.Common_UnsavedChanges,
-                Icon);
-            if (!discard) return;
-            _forceClose = true;
-            Close();
-        }
-    }
-
-    private void CaptureInitialSnapshot()
-    {
-        _initialStartup = _chkStartup.IsChecked == true;
-        _initialCameraIndex = _cmbCamera.SelectedItem is CameraDevice ic ? ic.Index : _s.CameraIndex;
-        _initialCameraName = _cmbCamera.SelectedItem is CameraDevice ic2 ? ic2.Name : _s.CameraName;
-        _initialMonitorId = _cmbMonitor.SelectedItem is MonitorOption im ? im.Id : _s.SelectedMonitor;
-        _initialTheme = _s.Theme;
-        _initialLanguage = _s.Language;
-        _initialCurve = _curve.Points.OrderBy(p => p.Luma).ToList();
-    }
-
-    private async Task SaveAsync(bool closeAfter)
-    {
-        bool validCurve = _curve.Points.Count >= 2 && _curve.Points[^1].Luma - _curve.Points[0].Luma >= 5;
-        if (!validCurve)
-        {
-            if (closeAfter)
-            {
-                // Błąd konfiguracji: odrzuć zmianę i mimo to zamknij okno (przywróci też podgląd motywu).
-                _saved = false;
-                _forceClose = true;
-                StopContinuous();
-                Close();
-                return;
-            }
-
-            await DialogWindow.ShowInfoAsync(
-                this,
-                Title ?? Strings.Settings_Title,
-                Strings.Settings_CurveTooClose,
-                Icon);
-            return;
-        }
-
-        string prevLang = _initialLanguage;
         _s.Enabled = _chkAuto.IsChecked == true;
         _s.IntervalSeconds = (int)Math.Round(_numInterval.Value ?? 0);
         _s.Smoothing = Math.Round((double)(_numSmoothing.Value ?? 0.5m), 2);
@@ -468,8 +526,6 @@ public sealed class SettingsWindow : Window
             _s.CameraIndex = cam.Index;
             _s.CameraName = cam.Name;
         }
-        if (_cmbMonitor.SelectedItem is MonitorOption mon)
-            _s.SelectedMonitor = mon.Id;
         if (_cmbTheme.SelectedItem is ThemeOption theme)
             _s.Theme = theme.Id;
         if (_cmbLanguage.SelectedItem is ThemeOption lang)
@@ -477,25 +533,24 @@ public sealed class SettingsWindow : Window
             _s.Language = lang.Id;
             Strings.SetLanguage(lang.Id);
         }
-        _s.Curve = _curve.Points.OrderBy(p => p.Luma).ToList();
+        foreach (var tab in _monitorTabs)
+        {
+            var pts = tab.Curve.Points.OrderBy(p => p.Luma).ToList();
+            bool valid = pts.Count >= 2 && pts[^1].Luma - pts[0].Luma >= 5;
+            if (valid)
+            {
+                _s.MonitorProfiles[tab.Id] = new MonitorProfile
+                {
+                    Enabled = tab.EnabledCheckBox.IsChecked == true,
+                    Curve = pts,
+                };
+            }
+            else if (_s.MonitorProfiles.TryGetValue(tab.Id, out var existing))
+            {
+                existing.Enabled = tab.EnabledCheckBox.IsChecked == true;
+            }
+        }
         _s.Save();
-
-        try { Autostart.Set(_chkStartup.IsChecked == true); } catch { /* brak dostępu do rejestru */ }
-
-        bool langChanged = !string.Equals(prevLang, _s.Language, StringComparison.OrdinalIgnoreCase);
-        CaptureInitialSnapshot();
-
-        if (closeAfter)
-        {
-            _saved = true;
-            _forceClose = true;
-            StopContinuous();
-            Close();
-            try { _onSaved(false); } catch { /* okno już zamknięte */ }
-        }
-        else
-        {
-            _onSaved(langChanged);
-        }
+        _onChanged(reloadWindow);
     }
 }
