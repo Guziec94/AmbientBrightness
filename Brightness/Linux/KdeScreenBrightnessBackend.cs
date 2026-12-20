@@ -41,6 +41,7 @@ public sealed class KdeScreenBrightnessBackend : IBrightnessBackend
             "--user", "get-property", Service, RootPath, Service, "DisplaysDBusNames"
         }, timeoutMs: 2000);
 
+        var connectedExternal = LinuxI2cDdcReader.GetConnectedExternalDisplays();
         if (!string.IsNullOrWhiteSpace(namesOutput))
         {
             foreach (string displayName in ParseDisplayNames(namesOutput))
@@ -52,6 +53,11 @@ public sealed class KdeScreenBrightnessBackend : IBrightnessBackend
                 if (props.Value.IsInternal == true) continue;
 
                 string stableKey = BuildStableKey(props.Value.Label, displayName, usedKeys);
+                // PowerDevil potrafi przez kilkanaście sekund po odłączeniu trzymać nieaktualny wpis D-Bus.
+                // Weryfikujemy go względem aktualnie podłączonych zewnętrznych złączy DRM/EDID.
+                if (!IsStillConnected(props.Value.Label, stableKey, connectedExternal))
+                    continue;
+
                 int max = props.Value.MaxBrightness is { } m && m > 0 ? m : DefaultMaxBrightness;
                 maxByKey[stableKey] = max;
                 dbusByKey[stableKey] = displayName;
@@ -194,6 +200,28 @@ public sealed class KdeScreenBrightnessBackend : IBrightnessBackend
         }
 
         return DefaultMaxBrightness;
+    }
+
+    internal static bool IsStillConnected(
+        string? label,
+        string stableKey,
+        IReadOnlyList<(string Connector, string? BusPath, string? EdidModel)> connectedExternal)
+    {
+        if (connectedExternal.Count == 0)
+            return false;
+
+        // Jeśli choć jeden podłączony ekran nie udostępnia nazwy w EDID, nie odfiltrowujemy w ciemno.
+        if (connectedExternal.Any(d => string.IsNullOrWhiteSpace(d.EdidModel)))
+            return true;
+
+        foreach (var (_, _, edidModel) in connectedExternal)
+        {
+            if (LinuxI2cDdcReader.DoesEdidMatchMonitor(edidModel, label) ||
+                LinuxI2cDdcReader.DoesEdidMatchMonitor(edidModel, stableKey))
+                return true;
+        }
+
+        return false;
     }
 
     internal static string BuildStableKey(string? label, string fallbackDbusName, HashSet<string> usedKeys)

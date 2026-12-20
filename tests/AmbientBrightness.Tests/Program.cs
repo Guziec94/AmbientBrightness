@@ -205,6 +205,17 @@ void Check(bool condition, string name)
         "BuildStableKey deduplicates identical monitor labels");
     Check(KdeScreenBrightnessBackend.BuildStableKey("", "display2", usedKeys) == "display2",
         "BuildStableKey falls back to dbus name when label is empty");
+
+    var onlyTv = new List<(string, string?, string?)> { ("card1-HDMI-A-1", "/dev/i2c-4", "PHILIPS FTV") };
+    Check(!KdeScreenBrightnessBackend.IsStillConnected("Dell Inc. DELL S3422DWG", "Dell_Inc._DELL_S3422DWG", onlyTv),
+        "IsStillConnected filters out stale DELL when only PHILIPS FTV is connected");
+    Check(KdeScreenBrightnessBackend.IsStillConnected("Philips PHILIPS FTV", "Philips_PHILIPS_FTV", onlyTv),
+        "IsStillConnected keeps display matching connected EDID");
+    Check(!KdeScreenBrightnessBackend.IsStillConnected("Dell Inc. DELL S3422DWG", "Dell_Inc._DELL_S3422DWG", Array.Empty<(string, string?, string?)>()),
+        "IsStillConnected filters out stale external display when none are connected");
+    var noEdid = new List<(string, string?, string?)> { ("card1-HDMI-A-1", "/dev/i2c-4", null) };
+    Check(KdeScreenBrightnessBackend.IsStillConnected("Dell Inc. DELL S3422DWG", "Dell_Inc._DELL_S3422DWG", noEdid),
+        "IsStillConnected keeps display when EDID name is unavailable");
 }
 
 // ---------- LinuxI2cDdcReader.ParseVcpBrightnessResponse ----------

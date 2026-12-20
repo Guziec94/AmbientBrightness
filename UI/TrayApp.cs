@@ -311,7 +311,7 @@ public sealed class TrayApp : IDisposable
             .Select(m =>
             {
                 var profile = _s.GetMonitorProfile(m.Id);
-                return (m.Id, m.DisplayName, m.IsActive && profile.Enabled, BrightnessMapper.GetEffectiveCurve(profile.Curve));
+                return (m.Id, m.DisplayName, m.IsActive && m.IsSupported && profile.Enabled, BrightnessMapper.GetEffectiveCurve(profile.Curve));
             })
             .ToList();
     }

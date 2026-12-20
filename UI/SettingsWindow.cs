@@ -4,6 +4,7 @@ using AmbientBrightness.Configuration;
 using AmbientBrightness.Resources;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -23,6 +24,7 @@ public sealed class SettingsWindow : Window
         public required string Id { get; init; }
         public required string DisplayName { get; init; }
         public required bool IsDisplayActive { get; init; }
+        public required bool IsSupported { get; init; }
         public required CheckBox EnabledCheckBox { get; init; }
         public required CurveEditorControl Curve { get; init; }
     }
@@ -95,6 +97,25 @@ public sealed class SettingsWindow : Window
         HorizontalContentAlignment = HorizontalAlignment.Center,
         VerticalContentAlignment = VerticalAlignment.Center,
     };
+    private static readonly Geometry EyeIconData = Geometry.Parse("M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17M12,4.5C7,4.5 2.73,7.61 1,12C2.73,16.39 7,19.5 12,19.5C17,19.5 21.27,16.39 23,12C21.27,7.61 17,4.5 12,4.5Z");
+    private static readonly Geometry EyeOffIconData = Geometry.Parse("M11.83,9L15,12.16C15,12.11 15,12.05 15,12A3,3 0 0,0 12,9C11.94,9 11.89,9 11.83,9M7.53,9.8L9.08,11.35C9.03,11.56 9,11.77 9,12A3,3 0 0,0 12,15C12.22,15 12.44,14.97 12.65,14.92L14.2,16.47C13.53,16.8 12.79,17 12,17A5,5 0 0,1 7,12C7,11.21 7.2,10.47 7.53,9.8M2,4.27L4.28,6.55L4.73,7C3.08,8.3 1.78,10 1,12C2.73,16.39 7,19.5 12,19.5C13.55,19.5 15.03,19.2 16.38,18.66L16.81,19.08L19.73,22L21,20.73L3.27,3M12,7A5,5 0 0,1 17,12C17,12.64 16.87,13.26 16.64,13.82L19.57,16.75C21.07,15.5 22.27,13.86 23,12C21.27,7.61 17,4.5 12,4.5C10.6,4.5 9.26,4.75 8,5.2L10.17,7.35C10.74,7.13 11.35,7 12,7Z");
+
+    private readonly ToggleButton _btnShowUnsupported = new()
+    {
+        Content = new PathIcon
+        {
+            Width = 14,
+            Height = 14,
+            Data = EyeOffIconData,
+        },
+        Width = 30,
+        Height = 26,
+        Padding = new Thickness(0),
+        Margin = new Thickness(0, 0, 6, 0),
+        IsChecked = false,
+        HorizontalContentAlignment = HorizontalAlignment.Center,
+        VerticalContentAlignment = VerticalAlignment.Center,
+    };
     private readonly Button _btnRefreshMonitors = new()
     {
         Content = new PathIcon
@@ -111,6 +132,7 @@ public sealed class SettingsWindow : Window
     };
     private readonly TabControl _tabsMonitors = new();
     private readonly List<MonitorTabState> _monitorTabs = new();
+    private List<MonitorOption> _lastMonitors = new();
     private readonly TextBlock _lblNoMonitors = new() { Text = Strings.Settings_NoMonitors, Opacity = 0.75, IsVisible = false };
     private readonly ComboBox _cmbTheme = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _cmbLanguage = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = LanguageOptions };
@@ -222,11 +244,18 @@ public sealed class SettingsWindow : Window
         leftColumn.Children.Add(_btnAbout);
 
         // Kolumna 2: Krzywe monitorów + odczyt bieżących warunków
+        ToolTip.SetTip(_btnShowUnsupported, Strings.Settings_ShowUnsupportedTooltip);
+        _btnShowUnsupported.IsCheckedChanged += (_, _) =>
+        {
+            if (_btnShowUnsupported.Content is PathIcon icon)
+                icon.Data = _btnShowUnsupported.IsChecked == true ? EyeIconData : EyeOffIconData;
+            ApplyMonitorTabsFromCache();
+        };
         ToolTip.SetTip(_btnRefreshMonitors, Strings.Settings_RefreshMonitorsTooltip);
         _btnRefreshMonitors.Click += async (_, _) => await LoadMonitorsAsync();
         var monitorsHeaderRow = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"),
             Margin = new Thickness(0, 0, 0, 4),
         };
         monitorsHeaderRow.Children.Add(new TextBlock
@@ -235,7 +264,9 @@ public sealed class SettingsWindow : Window
             FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
         });
-        Grid.SetColumn(_btnRefreshMonitors, 1);
+        Grid.SetColumn(_btnShowUnsupported, 1);
+        monitorsHeaderRow.Children.Add(_btnShowUnsupported);
+        Grid.SetColumn(_btnRefreshMonitors, 2);
         monitorsHeaderRow.Children.Add(_btnRefreshMonitors);
         Grid.SetRow(monitorsHeaderRow, 0);
         rightColumn.Children.Add(monitorsHeaderRow);
@@ -398,33 +429,45 @@ public sealed class SettingsWindow : Window
             var monitors = await Task.Run(BrightnessController.ListIndividualMonitors);
             if (!IsVisible) return;
 
-            string? prevSelectedId = _tabsMonitors.SelectedIndex >= 0 && _tabsMonitors.SelectedIndex < _monitorTabs.Count
-                ? _monitorTabs[_tabsMonitors.SelectedIndex].Id
-                : null;
-
-            bool prevLoading = _loading;
-            _loading = true;
-            try
-            {
-                PopulateMonitorTabs(monitors, prevSelectedId);
-            }
-            finally
-            {
-                _loading = prevLoading;
-            }
+            _lastMonitors = monitors;
+            ApplyMonitorTabsFromCache();
 
             MonitorsLoaded?.Invoke(monitors);
-            if (_lastMeasured is { } current)
-            {
-                foreach (var tab in _monitorTabs)
-                    tab.Curve.CurrentLuma = current;
-                UpdateReadingLabel();
-            }
         }
         finally
         {
             if (IsVisible)
                 _btnRefreshMonitors.IsEnabled = true;
+        }
+    }
+
+    private void ApplyMonitorTabsFromCache()
+    {
+        bool showUnsupported = _btnShowUnsupported.IsChecked == true;
+        var visibleMonitors = showUnsupported
+            ? _lastMonitors
+            : _lastMonitors.Where(m => m.IsSupported).ToList();
+
+        string? prevSelectedId = _tabsMonitors.SelectedIndex >= 0 && _tabsMonitors.SelectedIndex < _monitorTabs.Count
+            ? _monitorTabs[_tabsMonitors.SelectedIndex].Id
+            : null;
+
+        bool prevLoading = _loading;
+        _loading = true;
+        try
+        {
+            PopulateMonitorTabs(visibleMonitors, prevSelectedId);
+        }
+        finally
+        {
+            _loading = prevLoading;
+        }
+
+        if (_lastMeasured is { } current)
+        {
+            foreach (var tab in _monitorTabs)
+                tab.Curve.CurrentLuma = current;
+            UpdateReadingLabel();
         }
     }
 
@@ -443,13 +486,15 @@ public sealed class SettingsWindow : Window
 
         _tabsMonitors.IsVisible = true;
         _lblNoMonitors.IsVisible = false;
-        _btnBenchmark.IsEnabled = monitors.Any(m => m.IsActive);
+        _btnBenchmark.IsEnabled = monitors.Any(m => m.IsActive && m.IsSupported);
 
         foreach (var mon in monitors)
         {
             var profile = _s.GetMonitorProfile(mon.Id);
+            bool controllable = mon.IsSupported && mon.IsActive;
             var curve = new CurveEditorControl();
-            curve.SetPoints(BrightnessMapper.GetEffectiveCurve(profile.Curve));
+            if (mon.IsSupported)
+                curve.SetPoints(BrightnessMapper.GetEffectiveCurve(profile.Curve));
             curve.CurveChanged += () =>
             {
                 UpdateReadingLabel();
@@ -459,10 +504,15 @@ public sealed class SettingsWindow : Window
             var chk = new CheckBox
             {
                 Content = Strings.Settings_MonitorEnabled,
-                IsChecked = mon.IsActive && profile.Enabled,
-                IsEnabled = mon.IsActive,
+                IsChecked = controllable && profile.Enabled,
+                IsEnabled = controllable,
             };
-            if (!mon.IsActive)
+            if (!mon.IsSupported)
+            {
+                ToolTip.SetTip(chk, Strings.Settings_MonitorUnsupportedHint);
+                ToolTip.SetShowOnDisabled(chk, true);
+            }
+            else if (!mon.IsActive)
             {
                 ToolTip.SetTip(chk, Strings.Settings_MonitorDisabledHint);
                 ToolTip.SetShowOnDisabled(chk, true);
@@ -470,7 +520,7 @@ public sealed class SettingsWindow : Window
 
             void ApplyEnabledVisual()
             {
-                bool on = mon.IsActive && chk.IsChecked == true;
+                bool on = controllable && chk.IsChecked == true;
                 curve.IsEnabled = on;
                 curve.Opacity = on ? 1.0 : 0.45;
             }
@@ -481,16 +531,33 @@ public sealed class SettingsWindow : Window
             };
             ApplyEnabledVisual();
 
-            ToolTip.SetTip(curve, Strings.Settings_CurveLabel);
-
             var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
             chk.Margin = new Thickness(0, 0, 0, 6);
             Grid.SetRow(chk, 0);
             body.Children.Add(chk);
-            curve.HorizontalAlignment = HorizontalAlignment.Stretch;
-            curve.VerticalAlignment = VerticalAlignment.Stretch;
-            Grid.SetRow(curve, 1);
-            body.Children.Add(curve);
+            if (mon.IsSupported)
+            {
+                ToolTip.SetTip(curve, Strings.Settings_CurveLabel);
+                curve.HorizontalAlignment = HorizontalAlignment.Stretch;
+                curve.VerticalAlignment = VerticalAlignment.Stretch;
+                Grid.SetRow(curve, 1);
+                body.Children.Add(curve);
+            }
+            else
+            {
+                var unsupportedText = new TextBlock
+                {
+                    Text = Strings.Settings_MonitorUnsupported,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Opacity = 0.78,
+                    Margin = new Thickness(16),
+                };
+                Grid.SetRow(unsupportedText, 1);
+                body.Children.Add(unsupportedText);
+            }
 
             var framedBody = UiHelpers.MakeGroup(body);
             framedBody.Margin = new Thickness(0, 4, 0, 0);
@@ -523,6 +590,7 @@ public sealed class SettingsWindow : Window
                 Id = mon.Id,
                 DisplayName = mon.DisplayName,
                 IsDisplayActive = mon.IsActive,
+                IsSupported = mon.IsSupported,
                 EnabledCheckBox = chk,
                 Curve = curve,
             });
@@ -538,7 +606,10 @@ public sealed class SettingsWindow : Window
     {
         if (_lastMeasured is not { } v) return;
         int idx = _tabsMonitors.SelectedIndex;
-        var curve = idx >= 0 && idx < _monitorTabs.Count ? _monitorTabs[idx].Curve : _monitorTabs.FirstOrDefault()?.Curve;
+        var selectedTab = idx >= 0 && idx < _monitorTabs.Count ? _monitorTabs[idx] : null;
+        var curve = selectedTab is { IsSupported: true }
+            ? selectedTab.Curve
+            : _monitorTabs.FirstOrDefault(t => t.IsSupported)?.Curve;
         if (curve == null) return;
         _lblReading.Text = Strings.Settings_ReadingValue(v, Math.Round(BrightnessMapper.EvaluateCurve(curve.Points, v)));
     }
@@ -612,7 +683,7 @@ public sealed class SettingsWindow : Window
 
     private async Task RunBenchmarkAsync()
     {
-        var activeTabs = _monitorTabs.Where(t => t.IsDisplayActive).ToList();
+        var activeTabs = _monitorTabs.Where(t => t.IsDisplayActive && t.IsSupported).ToList();
         if (activeTabs.Count == 0 || BrightnessController.BenchmarkActive || _benchmarkCts != null)
             return;
 
@@ -624,7 +695,7 @@ public sealed class SettingsWindow : Window
         if (!confirmed || !IsVisible || BrightnessController.BenchmarkActive || _benchmarkCts != null)
             return;
 
-        var tabs = _monitorTabs.Where(t => t.IsDisplayActive).ToList();
+        var tabs = _monitorTabs.Where(t => t.IsDisplayActive && t.IsSupported).ToList();
         if (tabs.Count == 0) return;
         var cts = new CancellationTokenSource();
         _benchmarkCts = cts;
@@ -672,7 +743,7 @@ public sealed class SettingsWindow : Window
             if (ReferenceEquals(_benchmarkCts, cts))
                 _benchmarkCts = null;
             cts.Dispose();
-            if (IsVisible && _monitorTabs.Any(t => t.IsDisplayActive))
+            if (IsVisible && _monitorTabs.Any(t => t.IsDisplayActive && t.IsSupported))
                 _btnBenchmark.IsEnabled = true;
         }
     }
@@ -775,6 +846,7 @@ public sealed class SettingsWindow : Window
         }
         foreach (var tab in _monitorTabs)
         {
+            if (!tab.IsSupported) continue;
             var pts = tab.Curve.Points.OrderBy(p => p.Luma).ToList();
             bool valid = pts.Count >= 2 && pts[^1].Luma - pts[0].Luma >= 5;
             if (valid)

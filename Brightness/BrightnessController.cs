@@ -47,6 +47,26 @@ public static class BrightnessController
                 hasKdeExternal = true;
             result.AddRange(monitors);
         }
+
+        if (OperatingSystem.IsLinux())
+        {
+            var externalMonitors = result.Where(m => !m.Id.StartsWith("sysfs:", StringComparison.Ordinal)).ToList();
+            foreach (var (connector, _, edidModel) in LinuxI2cDdcReader.GetConnectedExternalDisplays())
+            {
+                bool matched = string.IsNullOrWhiteSpace(edidModel)
+                    ? externalMonitors.Count > 0
+                    : externalMonitors.Any(m =>
+                        LinuxI2cDdcReader.DoesEdidMatchMonitor(edidModel, m.Id) ||
+                        LinuxI2cDdcReader.DoesEdidMatchMonitor(edidModel, m.DisplayName));
+                if (matched) continue;
+
+                int dash = connector.IndexOf('-');
+                string fallbackName = dash >= 0 && dash + 1 < connector.Length ? connector[(dash + 1)..] : connector;
+                string displayName = !string.IsNullOrWhiteSpace(edidModel) ? edidModel : fallbackName;
+                result.Add(new MonitorOption($"unsupported:{connector}", displayName, IsActive: false, IsSupported: false));
+            }
+        }
+
         return result;
     }
 

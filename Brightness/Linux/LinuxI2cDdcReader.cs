@@ -54,10 +54,10 @@ internal static class LinuxI2cDdcReader
         return null;
     }
 
-    private static List<(string BusPath, string? EdidModel)> FindConnectedExternalDdcBuses()
+    internal static List<(string Connector, string? BusPath, string? EdidModel)> GetConnectedExternalDisplays()
     {
-        var result = new List<(string BusPath, string? EdidModel)>();
-        if (!Directory.Exists(DrmRoot))
+        var result = new List<(string Connector, string? BusPath, string? EdidModel)>();
+        if (!OperatingSystem.IsLinux() || !Directory.Exists(DrmRoot))
             return result;
 
         try
@@ -74,18 +74,19 @@ internal static class LinuxI2cDdcReader
                 if (!string.Equals(File.ReadAllText(statusPath).Trim(), "connected", StringComparison.OrdinalIgnoreCase))
                     continue;
 
+                string? busPath = null;
                 string ddcLink = Path.Combine(dir, "ddc");
-                if (!Directory.Exists(ddcLink) && !File.Exists(ddcLink))
-                    continue;
-
-                FileSystemInfo? target = File.ResolveLinkTarget(ddcLink, returnFinalTarget: true);
-                string? i2cName = target?.Name;
-                if (string.IsNullOrEmpty(i2cName) || !I2cDeviceRegex.IsMatch(i2cName))
-                    continue;
-
-                string busPath = Path.Combine(DevRoot, i2cName);
-                if (!File.Exists(busPath))
-                    continue;
+                if (Directory.Exists(ddcLink) || File.Exists(ddcLink))
+                {
+                    FileSystemInfo? target = File.ResolveLinkTarget(ddcLink, returnFinalTarget: true);
+                    string? i2cName = target?.Name;
+                    if (!string.IsNullOrEmpty(i2cName) && I2cDeviceRegex.IsMatch(i2cName))
+                    {
+                        string candidateBus = Path.Combine(DevRoot, i2cName);
+                        if (File.Exists(candidateBus))
+                            busPath = candidateBus;
+                    }
+                }
 
                 string? edidModel = null;
                 string edidPath = Path.Combine(dir, "edid");
@@ -95,12 +96,23 @@ internal static class LinuxI2cDdcReader
                     catch { /* brak lub nieczytelny EDID */ }
                 }
 
-                if (!result.Any(x => string.Equals(x.BusPath, busPath, StringComparison.Ordinal)))
-                    result.Add((busPath, edidModel));
+                result.Add((connector, busPath, edidModel));
             }
         }
         catch { /* ignoruj błędy enumeracji sysfs */ }
 
+        return result;
+    }
+
+    private static List<(string BusPath, string? EdidModel)> FindConnectedExternalDdcBuses()
+    {
+        var result = new List<(string BusPath, string? EdidModel)>();
+        foreach (var (_, busPath, edidModel) in GetConnectedExternalDisplays())
+        {
+            if (busPath is null) continue;
+            if (!result.Any(x => string.Equals(x.BusPath, busPath, StringComparison.Ordinal)))
+                result.Add((busPath, edidModel));
+        }
         return result;
     }
 

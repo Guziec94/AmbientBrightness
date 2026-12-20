@@ -84,8 +84,11 @@ Ustawić tę wartość?</value></data>
   <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
   <data name="Settings_MonitorsHeader" xml:space="preserve"><value>Monitory</value></data>
   <data name="Settings_RefreshMonitorsTooltip" xml:space="preserve"><value>Przeskanuj ponownie podłączone monitory</value></data>
+  <data name="Settings_ShowUnsupportedTooltip" xml:space="preserve"><value>Pokaż/ukryj nieobsługiwane monitory (bez DDC/CI)</value></data>
   <data name="Settings_MonitorEnabled" xml:space="preserve"><value>Kontroluj jasność tego wyświetlacza</value></data>
   <data name="Settings_MonitorDisabledHint" xml:space="preserve"><value>Ten wyświetlacz jest obecnie wyłączony w ustawieniach systemu.</value></data>
+  <data name="Settings_MonitorUnsupported" xml:space="preserve"><value>Ten monitor nie obsługuje protokołu DDC/CI — edycja jego jasności nie jest możliwa.</value></data>
+  <data name="Settings_MonitorUnsupportedHint" xml:space="preserve"><value>Monitor nie wspiera protokołu DDC/CI.</value></data>
   <data name="Settings_NoMonitors" xml:space="preserve"><value>Brak wykrytych obsługiwanych monitorów</value></data>
   <data name="Settings_Theme" xml:space="preserve"><value>Motyw</value></data>
   <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
