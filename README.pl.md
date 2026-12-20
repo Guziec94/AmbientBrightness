@@ -77,5 +77,10 @@ Lekki zestaw testów (bez dodatkowych zależności NuGet) sprawdzający `Brightn
 - `UI/` — tray (`TrayApp`), ikona (`TrayIconFactory`), wspólne helpery layoutu (`UiHelpers`), edytor krzywej (`CurveEditorControl`), okna (`SettingsWindow`, `CameraSettingsWindow`, `AboutWindow`, `DialogWindow`).
 - `tests/AmbientBrightness.Tests/` — testy jednostkowe mapowania krzywej, migracji profili, tooltipa oraz backendów/parserów Linux.
 
+## Licencja
+Copyright (C) 2026 Tomasz Braczyński
+
+Ten projekt jest udostępniany na licencji **GNU General Public License v3.0** — szczegóły znajdują się w pliku [LICENSE](LICENSE).
+
 ## Wsparcie
 Spodobała się aplikacja? [Postaw mi kawę na PayPal](https://www.paypal.com/paypalme/Guziec94)

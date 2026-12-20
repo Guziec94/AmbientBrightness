@@ -59,6 +59,10 @@ jobs:
           -p:Version=${{ steps.ver.outputs.version }}
           -o publish
 
+      - name: Include license file
+        shell: bash
+        run: cp LICENSE publish/LICENSE
+
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

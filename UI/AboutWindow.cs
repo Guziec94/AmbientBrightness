@@ -56,6 +56,14 @@ public sealed class AboutWindow : Window
             Margin = new Thickness(0, 4, 0, 0),
         });
         panel.Children.Add(MakeLink(Strings.PayPalUrl));
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Copyright (C) 2026 Tomasz Braczyński · GNU GPLv3",
+            FontSize = 12,
+            Opacity = 0.72,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0),
+        });
 
         var ok = new Button
         {

@@ -77,5 +77,10 @@ Lightweight test suite (zero extra NuGet dependencies) covering `BrightnessMappe
 - `UI/` — tray (`TrayApp`), icon (`TrayIconFactory`), shared layout helpers (`UiHelpers`), curve editor (`CurveEditorControl`), windows (`SettingsWindow`, `CameraSettingsWindow`, `AboutWindow`, `DialogWindow`).
 - `tests/AmbientBrightness.Tests/` — unit tests for curve mapping, profile migration, tooltip formatting, and Linux backends/parsers.
 
+## License
+Copyright (C) 2026 Tomasz Braczyński
+
+This project is licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE) for details.
+
 ## Support
 Like the app? [Buy me a coffee on PayPal](https://www.paypal.com/paypalme/Guziec94)
