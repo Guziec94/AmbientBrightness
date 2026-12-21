@@ -8,10 +8,11 @@ A cross-platform tray application (Windows / Linux) that measures ambient light 
 Latest release: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBrightness/releases/latest)
 
 ## Requirements
-- .NET 8 Runtime / SDK
 - Camera (USB / built-in)
 - **Windows 10/11**: built-in screen (WMI) or external monitor with DDC/CI enabled in its OSD.
 - **Linux**: works out of the box for laptop screens and KDE Plasma 6; for hardware DDC/CI control on external monitors, the app offers automatic `/dev/i2c-*` permission setup via `pkexec`.
+
+*(Release binaries are self-contained — no separate .NET installation required.)*
 
 ## Features
 - **Tray icon**: gold when active, gray when paused or when the camera is busy; context menu with quick toggle, manual adjustment, Settings, About, and Exit. With 2+ active monitors, the tooltip becomes multi-line with shortened display names.

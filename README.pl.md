@@ -8,10 +8,11 @@ Wieloplatformowa aplikacja w trayu (Windows / Linux), która mierzy jasność ot
 Najnowsze wydanie: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBrightness/releases/latest)
 
 ## Wymagania
-- .NET 8 Runtime / SDK
 - Kamera (USB / wbudowana)
 - **Windows 10/11**: ekran wbudowany (WMI) lub monitor zewnętrzny z włączonym DDC/CI w OSD.
 - **Linux**: działa *out of the box* dla ekranu laptopa i w KDE Plasma 6; dla sprzętowego DDC/CI na monitorach zewnętrznych aplikacja sama proponuje konfigurację uprawnień `/dev/i2c-*` przez `pkexec`.
+
+*(Paczki z Releases są self-contained — nie wymagają osobnej instalacji .NET.)*
 
 ## Funkcje
 - **Ikona w trayu**: złota (aktywna), szara (wyłączona lub kamera zajęta); menu PPM z szybkim przełączaniem, natychmiastowym ustawieniem jasności, ustawieniami, oknem `O programie` i wyjściem. Przy 2+ aktywnych monitorach tooltip jest wieloliniowy ze skróconymi nazwami.
