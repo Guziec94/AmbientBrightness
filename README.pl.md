@@ -4,8 +4,6 @@
 
 Wieloplatformowa aplikacja w trayu (Windows / Linux), która mierzy jasność otoczenia kamerą i automatycznie reguluje jasność każdego monitora według osobnej, edytowalnej krzywej.
 
-> Aplikacja jest rozwijana w stylu *vibe coding* (współtworzona z AI).
-
 ## Pobieranie
 Najnowsze wydanie: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBrightness/releases/latest)
 
@@ -36,3 +34,6 @@ Ten projekt jest udostępniany na licencji **GNU General Public License v3.0** �
 
 ## Wsparcie
 Spodobała się aplikacja? [Postaw mi kawę na PayPal](https://www.paypal.com/paypalme/Guziec94)
+
+---
+*Uwaga: projekt powstaje przy wsparciu narzędzi AI.*

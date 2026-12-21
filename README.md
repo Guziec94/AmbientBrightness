@@ -4,8 +4,6 @@
 
 A cross-platform tray application (Windows / Linux) that measures ambient light with a camera and automatically adjusts brightness for each monitor using its own editable curve.
 
-> This app is developed in a *vibe coding* style (co-created with AI).
-
 ## Download
 Latest release: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBrightness/releases/latest)
 
@@ -36,3 +34,6 @@ This project is licensed under the **GNU General Public License v3.0** — see [
 
 ## Support
 Like the app? [Buy me a coffee on PayPal](https://www.paypal.com/paypalme/Guziec94)
+
+---
+*Note: This project is developed with the assistance of AI tools.*
