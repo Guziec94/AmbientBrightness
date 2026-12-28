@@ -163,44 +163,66 @@ internal static class LinuxI2cDdcReader
     private static string NormalizeToken(string value) =>
         NonAlnumRegex.Replace(value.ToLowerInvariant(), " ").Trim();
 
-    public static int? ReadVcpBrightness(string devicePath)
+    internal sealed class I2cSession : IDisposable
+    {
+        private int _fd;
+
+        public I2cSession(int fd) => _fd = fd;
+
+        public int? ReadVcpBrightness() => _fd >= 0 ? ReadVcpBrightnessFd(_fd) : null;
+
+        public void Dispose()
+        {
+            int fd = Interlocked.Exchange(ref _fd, -1);
+            if (fd >= 0) Close(fd);
+        }
+    }
+
+    public static I2cSession? OpenSession(string devicePath)
     {
         if (!OperatingSystem.IsLinux()) return null;
-
         int fd = Open(devicePath, O_RDWR);
         if (fd < 0) return null;
+        if (Ioctl(fd, I2C_SLAVE, DdcAddress) < 0)
+        {
+            Close(fd);
+            return null;
+        }
+        return new I2cSession(fd);
+    }
 
+    public static int? ReadVcpBrightness(string devicePath)
+    {
+        using var session = OpenSession(devicePath);
+        return session?.ReadVcpBrightness();
+    }
+
+    private static unsafe int? ReadVcpBrightnessFd(int fd)
+    {
         try
         {
-            if (Ioctl(fd, I2C_SLAVE, DdcAddress) < 0)
-                return null;
-
-            byte[] request = new byte[5];
+            byte* request = stackalloc byte[5];
             request[0] = 0x51;
             request[1] = 0x82;
             request[2] = 0x01;
             request[3] = VcpBrightness;
-            request[4] = ComputeChecksum(DdcHostAddress, request.AsSpan(0, 4));
+            request[4] = ComputeChecksum(DdcHostAddress, new ReadOnlySpan<byte>(request, 4));
 
-            if (Write(fd, request, (nuint)request.Length) != request.Length)
+            if (Write(fd, request, 5) != 5)
                 return null;
 
             Thread.Sleep(50);
 
-            byte[] response = new byte[12];
-            long bytesRead = Read(fd, response, (nuint)response.Length);
+            byte* response = stackalloc byte[12];
+            long bytesRead = Read(fd, response, 12);
             if (bytesRead < 11)
                 return null;
 
-            return ParseVcpBrightnessResponse(response.AsSpan(0, (int)bytesRead));
+            return ParseVcpBrightnessResponse(new ReadOnlySpan<byte>(response, (int)bytesRead));
         }
         catch
         {
             return null;
-        }
-        finally
-        {
-            Close(fd);
         }
     }
 
@@ -241,8 +263,8 @@ internal static class LinuxI2cDdcReader
     private static extern int Ioctl(int fd, uint request, uint arg);
 
     [DllImport("libc", EntryPoint = "write", SetLastError = true)]
-    private static extern long Write(int fd, byte[] buf, nuint count);
+    private static extern unsafe long Write(int fd, byte* buf, nuint count);
 
     [DllImport("libc", EntryPoint = "read", SetLastError = true)]
-    private static extern long Read(int fd, byte[] buf, nuint count);
+    private static extern unsafe long Read(int fd, byte* buf, nuint count);
 }

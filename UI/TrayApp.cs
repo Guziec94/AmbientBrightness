@@ -17,15 +17,23 @@ public sealed class TrayApp : IDisposable
     private readonly NativeMenuItem _autoItem;
     private readonly NativeMenuItem _busyItem;
     private readonly NativeMenuItem _applyNowItem;
+    private readonly NativeMenu _applyNowMenu = new();
     private readonly NativeMenuItem _settingsItem;
     private readonly NativeMenuItem _aboutItem;
     private readonly NativeMenuItem _exitItem;
     private readonly AmbientLightService _lightService;
+    private enum TrayIconState { Gold, Orange, Gray }
+
     private readonly WindowIcon _icon = TrayIconFactory.Gold();
+    private readonly WindowIcon _iconOrange = TrayIconFactory.Orange();
     private readonly WindowIcon _iconBusy = TrayIconFactory.Gray();
 
     private int _lastCameraIndex;
     private string _lastCameraName = "";
+    private bool _lastEnabled;
+    private double _lastInterval;
+    private double _lastSmoothing;
+    private int _lastHysteresis;
     private readonly object _monitorsLock = new();
     private List<MonitorOption> _cachedMonitors = new();
     private bool _monitorsInitialized;
@@ -34,7 +42,8 @@ public sealed class TrayApp : IDisposable
     private double? _smoothed;
     private int _lastAppliedSummary = -1;
     private bool _isBusyIcon;
-    private bool _isGrayIcon;
+    private TrayIconState _iconState;
+    private bool _manualApplying;
     private bool _disposed;
     private SettingsWindow? _window;
     private AboutWindow? _aboutWindow;
@@ -64,8 +73,11 @@ public sealed class TrayApp : IDisposable
         _busyItem = new NativeMenuItem(Strings.Tray_CameraBusyDetails) { IsVisible = false };
         _busyItem.Click += async (_, _) => await ShowCameraUnavailableDialogAsync();
 
-        _applyNowItem = new NativeMenuItem(Strings.Tray_ApplyNow);
-        _applyNowItem.Click += (_, _) => _ = ApplyNowAsync();
+        _applyNowItem = new NativeMenuItem(Strings.Tray_ApplyNow)
+        {
+            Menu = _applyNowMenu,
+        };
+        RebuildApplyNowMenu();
 
         _settingsItem = new NativeMenuItem(Strings.Tray_Settings);
         _settingsItem.Click += (_, _) => ShowSettings();
@@ -85,10 +97,10 @@ public sealed class TrayApp : IDisposable
         menu.Add(new NativeMenuItemSeparator());
         menu.Add(_exitItem);
 
-        _isGrayIcon = !_s.Enabled;
+        _iconState = _s.Enabled ? TrayIconState.Gold : TrayIconState.Gray;
         _tray = new TrayIcon
         {
-            Icon = _isGrayIcon ? _iconBusy : _icon,
+            Icon = _iconState == TrayIconState.Gray ? _iconBusy : _icon,
             ToolTipText = Strings.Tray_Starting,
             Menu = menu,
             IsVisible = true,
@@ -99,6 +111,10 @@ public sealed class TrayApp : IDisposable
 
         _lastCameraIndex = _s.CameraIndex;
         _lastCameraName = _s.CameraName;
+        _lastEnabled = _s.Enabled;
+        _lastInterval = _s.IntervalSeconds;
+        _lastSmoothing = _s.Smoothing;
+        _lastHysteresis = _s.Hysteresis;
 
         _lightService = new AmbientLightService(_s, () => _s.Enabled);
         _lightService.Measured += OnLightMeasured;
@@ -149,24 +165,36 @@ public sealed class TrayApp : IDisposable
         _ = ApplyReadingAsync(raw.Value, force: false);
     }
 
-    private async Task ApplyNowAsync()
+    private async Task ApplyNowAsync(string? targetMonitorId = null)
     {
-        double? raw = await _lightService.MeasureNowAsync();
-        if (raw is null)
+        if (_manualApplying) return;
+        _manualApplying = true;
+        UpdateTrayIcon();
+        try
         {
-            SetBusyState(true);
-            SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
-            return;
-        }
+            double? raw = await _lightService.MeasureNowAsync();
+            if (raw is null)
+            {
+                SetBusyState(true);
+                SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
+                return;
+            }
 
-        SetBusyState(false);
-        await ApplyReadingAsync(raw.Value, force: true);
+            SetBusyState(false);
+            await ApplyReadingAsync(raw.Value, force: true, targetMonitorId);
+        }
+        finally
+        {
+            _manualApplying = false;
+            UpdateTrayIcon();
+        }
     }
 
-    private async Task ApplyReadingAsync(double raw, bool force)
+    private async Task ApplyReadingAsync(double raw, bool force, string? targetMonitorId = null)
     {
         if (_disposed || CameraLightSensor.PreviewActive || BrightnessController.BenchmarkActive) return;
         _applying = true;
+        _lightService.PauseReading = true;
         try
         {
             double w = Math.Clamp(_s.Smoothing, 0.05, 1.0);
@@ -176,15 +204,17 @@ public sealed class TrayApp : IDisposable
             if (!_monitorsInitialized)
                 await RefreshActiveProfilesAsync(reloadMonitors: true);
 
-            var enabledProfiles = _activeProfiles.Where(p => p.Enabled).ToList();
-            if (enabledProfiles.Count == 0)
+            var targetProfiles = targetMonitorId is null
+                ? _activeProfiles.Where(p => p.Enabled).ToList()
+                : _activeProfiles.Where(p => string.Equals(p.Id, targetMonitorId, StringComparison.Ordinal)).ToList();
+            if (targetProfiles.Count == 0)
             {
                 SetTip(Strings.Tray_StatusTip(_smoothed.Value, _lastAppliedSummary >= 0 ? _lastAppliedSummary : 0));
                 return;
             }
 
-            var appliedEntries = new List<(string DisplayName, int? Percent)>(enabledProfiles.Count);
-            foreach (var (id, displayName, _, curve) in enabledProfiles)
+            var appliedEntries = new List<(string DisplayName, int? Percent)>(targetProfiles.Count);
+            foreach (var (id, displayName, _, curve) in targetProfiles)
             {
                 int target = (int)Math.Round(BrightnessMapper.EvaluateCurve(curve, _smoothed.Value));
                 bool hasLast = _lastAppliedByMonitor.TryGetValue(id, out int last);
@@ -226,6 +256,7 @@ public sealed class TrayApp : IDisposable
         finally
         {
             _applying = false;
+            _lightService.NotifyApplyFinished();
         }
     }
 
@@ -249,20 +280,34 @@ public sealed class TrayApp : IDisposable
                 _autoItem.IsChecked = _s.Enabled;
                 UpdateTrayIcon();
                 RefreshMenuStrings();
+                var prevProfiles = _activeProfiles;
                 if (reloadWindow)
                     _ = RefreshActiveProfilesAsync(reloadMonitors: true);
                 else
                     RebuildActiveProfiles();
                 bool cameraChanged = _lastCameraIndex != _s.CameraIndex || !string.Equals(_lastCameraName, _s.CameraName, StringComparison.OrdinalIgnoreCase);
+                bool profilesChanged = !ProfilesEqual(prevProfiles, _activeProfiles);
+                bool controlChanged = _lastEnabled != _s.Enabled
+                                      || Math.Abs(_lastInterval - _s.IntervalSeconds) > 0.001
+                                      || Math.Abs(_lastSmoothing - _s.Smoothing) > 0.001
+                                      || _lastHysteresis != _s.Hysteresis;
                 if (cameraChanged)
                 {
                     _lastCameraIndex = _s.CameraIndex;
                     _lastCameraName = _s.CameraName;
                 }
-                _smoothed = null;
-                _lastAppliedByMonitor.Clear();
-                _lastAppliedSummary = -1;
-                _lightService.NotifySettingsChanged(cameraChanged);
+                _lastEnabled = _s.Enabled;
+                _lastInterval = _s.IntervalSeconds;
+                _lastSmoothing = _s.Smoothing;
+                _lastHysteresis = _s.Hysteresis;
+
+                if (cameraChanged || profilesChanged || controlChanged)
+                {
+                    _smoothed = null;
+                    _lastAppliedByMonitor.Clear();
+                    _lastAppliedSummary = -1;
+                    _lightService.NotifySettingsChanged(cameraChanged);
+                }
                 if (reloadWindow)
                 {
                     var old = _window;
@@ -314,6 +359,37 @@ public sealed class TrayApp : IDisposable
                 return (m.Id, m.DisplayName, m.IsActive && m.IsSupported && profile.Enabled, BrightnessMapper.GetEffectiveCurve(profile.Curve));
             })
             .ToList();
+        RebuildApplyNowMenu();
+    }
+
+    private void RebuildApplyNowMenu()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(RebuildApplyNowMenu);
+            return;
+        }
+
+        _applyNowMenu.Items.Clear();
+        var allItem = new NativeMenuItem(Strings.Monitor_All);
+        allItem.Click += (_, _) => _ = ApplyNowAsync(null);
+        _applyNowMenu.Add(allItem);
+
+        List<MonitorOption> available;
+        lock (_monitorsLock)
+            available = _cachedMonitors.Where(m => m.IsActive && m.IsSupported).ToList();
+
+        if (available.Count > 0)
+        {
+            _applyNowMenu.Add(new NativeMenuItemSeparator());
+            foreach (var mon in available)
+            {
+                string id = mon.Id;
+                var item = new NativeMenuItem(mon.DisplayName);
+                item.Click += (_, _) => _ = ApplyNowAsync(id);
+                _applyNowMenu.Add(item);
+            }
+        }
     }
 
     private async Task RefreshActiveProfilesAsync(bool reloadMonitors)
@@ -329,6 +405,19 @@ public sealed class TrayApp : IDisposable
         RebuildActiveProfiles();
     }
 
+    private static bool ProfilesEqual(
+        List<(string Id, string DisplayName, bool Enabled, List<CurvePoint> Curve)> a,
+        List<(string Id, string DisplayName, bool Enabled, List<CurvePoint> Curve)> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++)
+        {
+            if (a[i].Id != b[i].Id || a[i].Enabled != b[i].Enabled || !a[i].Curve.SequenceEqual(b[i].Curve))
+                return false;
+        }
+        return true;
+    }
+
     internal static string ShortenMonitorName(string name, int maxLength = 12)
     {
         if (string.IsNullOrWhiteSpace(name)) return "";
@@ -342,6 +431,7 @@ public sealed class TrayApp : IDisposable
         _autoItem.Header = Strings.Settings_AutoAdjust;
         _busyItem.Header = Strings.Tray_CameraBusyDetails;
         _applyNowItem.Header = Strings.Tray_ApplyNow;
+        RebuildApplyNowMenu();
         _settingsItem.Header = Strings.Tray_Settings;
         _aboutItem.Header = Strings.Tray_About;
         _exitItem.Header = Strings.Tray_Exit;
@@ -387,10 +477,17 @@ public sealed class TrayApp : IDisposable
 
     private void UpdateTrayIcon()
     {
-        bool gray = !_s.Enabled || _isBusyIcon;
-        if (_isGrayIcon == gray) return;
-        _isGrayIcon = gray;
-        _tray.Icon = gray ? _iconBusy : _icon;
+        TrayIconState next = _manualApplying
+            ? TrayIconState.Orange
+            : (!_s.Enabled || _isBusyIcon ? TrayIconState.Gray : TrayIconState.Gold);
+        if (_iconState == next) return;
+        _iconState = next;
+        _tray.Icon = next switch
+        {
+            TrayIconState.Orange => _iconOrange,
+            TrayIconState.Gray => _iconBusy,
+            _ => _icon,
+        };
     }
 
     private async Task ShowCameraUnavailableDialogAsync()

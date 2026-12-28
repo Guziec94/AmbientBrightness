@@ -57,6 +57,7 @@ public sealed class WmiBrightnessBackend : IBrightnessBackend
 
                     obj.InvokeMethod("WmiSetBrightness", new object[] { (uint)1, (byte)percent });
                     count++;
+                    if (targetKey != null) break;
                 }
             }
             return count;

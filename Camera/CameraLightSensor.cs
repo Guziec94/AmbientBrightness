@@ -11,11 +11,32 @@ public static class CameraLightSensor
 {
     private static volatile bool _captureDebug;
     private static volatile bool _previewActive;
+    private static volatile bool _handleOpen;
+    private static int _activeOps;
+    private static int _lastNotifiedActive;
     private static CameraDebugInfo? _lastDebugInfo;
 
     public static bool CaptureDebug { get => _captureDebug; set => _captureDebug = value; }
-    public static bool PreviewActive { get => _previewActive; set => _previewActive = value; }
+    public static bool PreviewActive
+    {
+        get => _previewActive;
+        set
+        {
+            _previewActive = value;
+            NotifyActiveChanged();
+        }
+    }
+    public static bool IsActive => Volatile.Read(ref _activeOps) > 0 || _handleOpen || _previewActive;
+    public static event Action<bool>? ActiveChanged;
     public static CameraDebugInfo? LastDebugInfo { get => Volatile.Read(ref _lastDebugInfo); private set => Volatile.Write(ref _lastDebugInfo, value); }
+
+    private static void NotifyActiveChanged()
+    {
+        int current = IsActive ? 1 : 0;
+        if (Interlocked.Exchange(ref _lastNotifiedActive, current) == current)
+            return;
+        ActiveChanged?.Invoke(current != 0);
+    }
 
     private const int ColdWarmupFrames = 4; // pierwsze klatki po otwarciu bywają czarne
 
@@ -28,6 +49,7 @@ public static class CameraLightSensor
 
     internal static readonly object CacheLock = new();
     private static VideoCapture? _cachedCap;
+    private static Mat? _cachedFrame;
     private static LinuxV4l2Capture? _cachedLinuxCap;
     private static int _cachedIndex = -1;
     private static int _cachedWidth;
@@ -78,10 +100,14 @@ public static class CameraLightSensor
         {
             _cachedCap?.Dispose();
             _cachedCap = null;
+            _cachedFrame?.Dispose();
+            _cachedFrame = null;
             _cachedLinuxCap?.Dispose();
             _cachedLinuxCap = null;
             _cachedIndex = -1;
+            _handleOpen = false;
         }
+        NotifyActiveChanged();
     }
 
     public static double? Measure(
@@ -94,7 +120,11 @@ public static class CameraLightSensor
         if (OperatingSystem.IsLinux())
             return MeasureLinux(cameraIndex, width, height, fps, keepOpen);
 
-        lock (CacheLock)
+        Interlocked.Increment(ref _activeOps);
+        NotifyActiveChanged();
+        try
+        {
+            lock (CacheLock)
         {
             try
             {
@@ -136,7 +166,7 @@ public static class CameraLightSensor
                 try
                 {
                     long t0 = Stopwatch.GetTimestamp();
-                    using var frame = new Mat();
+                    var frame = _cachedFrame ??= new Mat();
                     int skip = reused ? 0 : ColdWarmupFrames;
                     for (int i = 0; i < skip; i++)
                     {
@@ -170,6 +200,7 @@ public static class CameraLightSensor
                         _cachedWidth = width;
                         _cachedHeight = height;
                         _cachedFps = fps;
+                        _handleOpen = true;
                     }
                     else
                     {
@@ -190,6 +221,12 @@ public static class CameraLightSensor
                 return null;
             }
         }
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activeOps);
+            NotifyActiveChanged();
+        }
     }
 
     private static double? MeasureLinux(
@@ -199,6 +236,10 @@ public static class CameraLightSensor
         int fps,
         bool keepOpen)
     {
+        Interlocked.Increment(ref _activeOps);
+        NotifyActiveChanged();
+        try
+        {
         lock (CacheLock)
         {
             try
@@ -254,6 +295,7 @@ public static class CameraLightSensor
                         _cachedWidth = width;
                         _cachedHeight = height;
                         _cachedFps = fps;
+                        _handleOpen = true;
                     }
                     else
                     {
@@ -274,6 +316,12 @@ public static class CameraLightSensor
                 return null;
             }
         }
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _activeOps);
+            NotifyActiveChanged();
+        }
     }
 
     private static void ClearFailedLinuxHandle(LinuxV4l2Capture cap, bool reused)
@@ -283,6 +331,7 @@ public static class CameraLightSensor
         {
             _cachedLinuxCap = null;
             _cachedIndex = -1;
+            _handleOpen = false;
         }
     }
 
@@ -290,10 +339,13 @@ public static class CameraLightSensor
     {
         try { cap.Set(VideoCaptureProperties.AutoExposure, 0.75); } catch { }
         cap.Dispose();
+        _cachedFrame?.Dispose();
+        _cachedFrame = null;
         if (reused)
         {
             _cachedCap = null;
             _cachedIndex = -1;
+            _handleOpen = false;
         }
     }
 

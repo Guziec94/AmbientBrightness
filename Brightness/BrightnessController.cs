@@ -121,10 +121,20 @@ public static class BrightnessController
             ? LinuxI2cDdcReader.FindBrightnessBus(monitorId)
             : null;
 
-        int pollDelayMs = i2cBus != null ? 100 : 25;
-        int? ReadBrightness() => i2cBus != null
-            ? LinuxI2cDdcReader.ReadVcpBrightness(i2cBus)
+        using var i2cSession = i2cBus != null ? LinuxI2cDdcReader.OpenSession(i2cBus) : null;
+        using var ddcSession = OperatingSystem.IsWindows()
+                               && monitorId.StartsWith("ddc:", StringComparison.Ordinal)
+                               && Backends.OfType<DdcBrightnessBackend>().FirstOrDefault() is { } ddc
+            ? ddc.OpenBenchmarkSession(monitorId[ddc.Prefix.Length..])
+            : null;
+
+        int pollDelayMs = i2cSession != null ? 100 : 25;
+        int? ReadBrightness() =>
+            i2cSession != null ? i2cSession.ReadVcpBrightness()
+            : OperatingSystem.IsWindows() && ddcSession != null ? ddcSession.GetBrightness()
             : GetBrightness(monitorId);
+        bool WriteBrightness(int value) =>
+            OperatingSystem.IsWindows() && ddcSession != null ? ddcSession.Apply(value) : Apply(value, monitorId) > 0;
 
         int? original = ReadBrightness() ?? GetBrightness(monitorId);
         int baseVal = original ?? 50;
@@ -144,7 +154,7 @@ public static class BrightnessController
                     return new BrightnessBenchmarkResult(false, 0, 0, 0, verified, steps);
 
                 sw.Restart();
-                if (Apply(target, monitorId) <= 0)
+                if (!WriteBrightness(target))
                     return new BrightnessBenchmarkResult(false, 0, 0, 0, verified, steps);
 
                 bool matched = false;
@@ -169,7 +179,7 @@ public static class BrightnessController
         finally
         {
             if (original is { } restore)
-                Apply(restore, monitorId);
+                WriteBrightness(restore);
             BenchmarkActive = false;
         }
 

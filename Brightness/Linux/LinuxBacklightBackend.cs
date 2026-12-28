@@ -45,11 +45,14 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
         int count = 0;
         try
         {
-            foreach (string dir in Directory.GetDirectories(BacklightRoot))
+            IEnumerable<string> dirs = targetKey != null
+                ? new[] { Path.Combine(BacklightRoot, targetKey) }
+                : Directory.GetDirectories(BacklightRoot);
+
+            foreach (string dir in dirs)
             {
+                if (!Directory.Exists(dir)) continue;
                 string name = Path.GetFileName(dir);
-                if (targetKey != null && !string.Equals(name, targetKey, StringComparison.Ordinal))
-                    continue;
                 if (!IsBacklightActive(dir))
                     continue;
 

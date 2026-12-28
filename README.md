@@ -15,12 +15,12 @@ Latest release: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBr
 *(Release binaries are self-contained — no separate .NET installation required.)*
 
 ## Features
-- **Tray icon**: gold when active, gray when paused or when the camera is busy; context menu with quick toggle, manual adjustment, Settings, About, and Exit. With 2+ active monitors, the tooltip becomes multi-line with shortened display names.
+- **Tray icon**: gold when active, orange during a manual one-shot adjustment, gray when paused or when the camera is busy; context menu with quick toggle, expandable `Set brightness now` submenu (`All monitors` or a single display), Settings, About, and Exit. With 2+ active monitors, the tooltip becomes multi-line with shortened display names.
 - **Per-monitor curves**: interactive curve editor for every detected display (default: `25→25%`, `230→75%`), separate enable checkbox, instant saving, and `Esc` to close any window.
 - **Monitor management**: async loading, rescan button (`↻`), disabled-display handling, and (on Linux) a toggle (`👁`) to inspect unsupported displays without DDC/CI.
 - **Adjustment & benchmark**: interval slider (`0 s`–`5 min`), EMA smoothing, hysteresis, and an all-monitor speed benchmark (`⚡`) with a photosensitive epilepsy warning and cancellation support.
-- **Camera settings (`⚙`)**: resolution/FPS picker, optional live preview, live reading card with `Debug` details, and busy-camera handling.
-- **Personalization**: `Polski` / `English`, `System` / `Light` / `Dark` theme, and `Start with system`.
+- **Camera settings (`⚙`)**: live camera status LED (green = active, red = inactive) next to the camera label, resolution/FPS picker, optional live preview, live reading card with `Debug` details, and busy-camera handling.
+- **Personalization**: `Polski` / `English`, `System` / `Light` / `Dark` theme, `Start with system`, and `Reset settings` (with confirmation).
 
 ## Documentation (Wiki)
 - [How it works](https://github.com/Guziec94/AmbientBrightness/wiki/How-it-works) — brightness backends, KDE/I2C permissions, V4L2 capture, smoothing

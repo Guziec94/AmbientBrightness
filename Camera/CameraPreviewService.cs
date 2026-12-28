@@ -134,7 +134,6 @@ public sealed class CameraPreviewService
 
             using var frame = new Mat();
             using var bgra = new Mat();
-            byte[] rowBuf = Array.Empty<byte>();
             long fpsStart = Stopwatch.GetTimestamp();
             int frames = 0;
             double actualFps = 0;
@@ -153,7 +152,7 @@ public sealed class CameraPreviewService
                 }
 
                 Cv2.CvtColor(frame, bgra, ColorConversionCodes.BGR2BGRA);
-                onFrame(MatBgraToBitmap(bgra, ref rowBuf), frame.Cols, frame.Rows, actualFps);
+                onFrame(MatBgraToBitmap(bgra), frame.Cols, frame.Rows, actualFps);
             }
         }
         catch
@@ -255,29 +254,26 @@ public sealed class CameraPreviewService
         return bmp;
     }
 
-    private WriteableBitmap MatBgraToBitmap(Mat bgra, ref byte[] rowBuf)
+    private unsafe WriteableBitmap MatBgraToBitmap(Mat bgra)
     {
         var bmp = AcquireBitmap(bgra.Cols, bgra.Rows);
 
         using var fb = bmp.Lock();
-        int rowBytes = bgra.Cols * 4;
+        long rowBytes = bgra.Cols * 4L;
         long srcStep = bgra.Step();
-        int dstStride = fb.RowBytes;
+        long dstStride = fb.RowBytes;
+        byte* src = (byte*)bgra.Data;
+        byte* dst = (byte*)fb.Address;
 
         if (srcStep == rowBytes && dstStride == rowBytes)
         {
-            if (rowBuf.Length < rowBytes * bgra.Rows) rowBuf = new byte[rowBytes * bgra.Rows];
-            Marshal.Copy(bgra.Data, rowBuf, 0, rowBytes * bgra.Rows);
-            Marshal.Copy(rowBuf, 0, fb.Address, rowBytes * bgra.Rows);
+            long totalBytes = rowBytes * bgra.Rows;
+            Buffer.MemoryCopy(src, dst, totalBytes, totalBytes);
         }
         else
         {
-            if (rowBuf.Length < rowBytes) rowBuf = new byte[rowBytes];
             for (int y = 0; y < bgra.Rows; y++)
-            {
-                Marshal.Copy(bgra.Data + (nint)(y * srcStep), rowBuf, 0, rowBytes);
-                Marshal.Copy(rowBuf, 0, fb.Address + y * dstStride, rowBytes);
-            }
+                Buffer.MemoryCopy(src + y * srcStep, dst + y * dstStride, dstStride, rowBytes);
         }
 
         return bmp;

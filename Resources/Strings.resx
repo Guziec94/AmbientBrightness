@@ -81,6 +81,8 @@ Ustawić tę wartość?</value></data>
 • Mniejsza wartość → częstsze, dokładniejsze korekty (0 = reakcja na każdą zmianę o 1%).
 • Większa wartość → rzadsze zmiany i brak migotania przy drobnych wahaniach światła.</value></data>
   <data name="Settings_Camera" xml:space="preserve"><value>Kamera</value></data>
+  <data name="Settings_CameraActive" xml:space="preserve"><value>Kamera aktywna</value></data>
+  <data name="Settings_CameraInactive" xml:space="preserve"><value>Kamera nieaktywna</value></data>
   <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
   <data name="Settings_MonitorsHeader" xml:space="preserve"><value>Monitory</value></data>
   <data name="Settings_RefreshMonitorsTooltip" xml:space="preserve"><value>Przeskanuj ponownie podłączone monitory</value></data>
@@ -112,6 +114,11 @@ Ustawić tę wartość?</value></data>
   <data name="Settings_DebugNoData" xml:space="preserve"><value>Brak danych — czekam na odczyt…</value></data>
   <data name="Settings_NoCameras" xml:space="preserve"><value>Brak wykrytych kamer</value></data>
   <data name="Settings_AboutTooltip" xml:space="preserve"><value>O programie</value></data>
+  <data name="Settings_Reset" xml:space="preserve"><value>Resetuj ustawienia</value></data>
+  <data name="Settings_ResetTitle" xml:space="preserve"><value>Reset ustawień</value></data>
+  <data name="Settings_ResetConfirm" xml:space="preserve"><value>Przywrócić wszystkie ustawienia do wartości domyślnych?
+
+Zresetowane zostaną też krzywe wszystkich monitorów, wybór kamery, język, motyw i autostart.</value></data>
 
   <data name="CameraSettings_Title" xml:space="preserve"><value>Ustawienia kamery</value></data>
   <data name="CameraSettings_Resolution" xml:space="preserve"><value>Rozdzielczość</value></data>

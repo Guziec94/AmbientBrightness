@@ -23,6 +23,9 @@ public sealed class CurveEditorControl : Control
     private static readonly Typeface DefaultTypeface = new(FontFamily.Default);
     private static readonly int[] YTicks = { 0, 25, 50, 75, 100 };
     private static readonly int[] XTicks = { 0, 64, 128, 192, 255 };
+    private static CultureInfo? _cachedTextCulture;
+    private static FormattedText[]? _yTickTexts;
+    private static FormattedText[]? _xTickTexts;
 
     private static readonly IBrush PlotBg = new SolidColorBrush(Color.FromArgb(20, 128, 128, 128));
     private static readonly IBrush TextBrush = new SolidColorBrush(Color.FromRgb(140, 140, 140));
@@ -255,19 +258,20 @@ public sealed class CurveEditorControl : Control
 
         ctx.FillRectangle(PlotBg, r);
 
-        foreach (int pct in YTicks)
+        EnsureTickTexts();
+        for (int i = 0; i < YTicks.Length; i++)
         {
-            double y = r.Bottom - pct / 100.0 * r.Height;
+            double y = r.Bottom - YTicks[i] / 100.0 * r.Height;
             ctx.DrawLine(GridPen, new Point(r.Left, y), new Point(r.Right, y));
-            var ft = MakeText($"{pct}%", DefaultTypeface, 10, TextBrush);
+            var ft = _yTickTexts![i];
             ctx.DrawText(ft, new Point(r.Left - ft.Width - 5, y - ft.Height / 2));
         }
 
-        foreach (int lx in XTicks)
+        for (int i = 0; i < XTicks.Length; i++)
         {
-            double x = r.Left + lx / 255.0 * r.Width;
+            double x = r.Left + XTicks[i] / 255.0 * r.Width;
             ctx.DrawLine(GridPen, new Point(x, r.Top), new Point(x, r.Bottom));
-            var ft = MakeText(lx.ToString(), DefaultTypeface, 10, TextBrush);
+            var ft = _xTickTexts![i];
             ctx.DrawText(ft, new Point(x - ft.Width / 2, r.Bottom + 4));
         }
 
@@ -313,6 +317,17 @@ public sealed class CurveEditorControl : Control
                 ctx.DrawText(ft, new Point(tx + 3, ty + 1));
             }
         }
+    }
+
+    private static void EnsureTickTexts()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        if (_yTickTexts != null && _xTickTexts != null && Equals(_cachedTextCulture, culture))
+            return;
+
+        _cachedTextCulture = culture;
+        _yTickTexts = YTicks.Select(pct => MakeText($"{pct}%", DefaultTypeface, 10, TextBrush)).ToArray();
+        _xTickTexts = XTicks.Select(lx => MakeText(lx.ToString(culture), DefaultTypeface, 10, TextBrush)).ToArray();
     }
 
     private static FormattedText MakeText(string text, Typeface tf, double size, IBrush brush) =>

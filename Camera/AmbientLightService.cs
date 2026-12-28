@@ -22,7 +22,21 @@ public sealed class AmbientLightService : IDisposable
     private int _cameraDirty;
     private bool _started;
     private volatile bool _disposed;
+    private volatile bool _pauseReading;
     private double? _lastValue;
+
+    /// <summary>
+    /// Tymczasowo wstrzymuje odczyt kolejnych klatek bez zwalniania uchwytu kamery
+    /// (np. podczas trwającego zapisu DDC/CI przy interwale 0 s).
+    /// </summary>
+    public bool PauseReading { get => _pauseReading; set => _pauseReading = value; }
+
+    public void NotifyApplyFinished()
+    {
+        _pauseReading = false;
+        if (_s.IntervalSeconds <= 0)
+            Wake();
+    }
 
     public double? LastValue
     {
@@ -79,7 +93,7 @@ public sealed class AmbientLightService : IDisposable
         {
             if (_disposed || CameraLightSensor.PreviewActive || BrightnessController.BenchmarkActive)
                 return null;
-            return await MeasureInternalAsync(keepOpen: _s.IntervalSeconds <= 1.0);
+            return await MeasureInternalAsync(keepOpen: _shouldMeasure() && _s.IntervalSeconds <= 1.0);
         }
         finally
         {
@@ -106,6 +120,12 @@ public sealed class AmbientLightService : IDisposable
                 }
 
                 wasActive = true;
+
+                if (_pauseReading)
+                {
+                    await DelayInterruptibleAsync(TimeSpan.FromMilliseconds(50));
+                    continue;
+                }
 
                 if (!await _gate.WaitAsync(0))
                 {

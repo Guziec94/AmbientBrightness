@@ -81,6 +81,8 @@ Apply this value?</value></data>
 • Lower value → more frequent, precise adjustments (0 = reacts to every 1% change).
 • Higher value → fewer updates and no flickering on minor light fluctuations.</value></data>
   <data name="Settings_Camera" xml:space="preserve"><value>Camera</value></data>
+  <data name="Settings_CameraActive" xml:space="preserve"><value>Camera active</value></data>
+  <data name="Settings_CameraInactive" xml:space="preserve"><value>Camera inactive</value></data>
   <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
   <data name="Settings_MonitorsHeader" xml:space="preserve"><value>Monitors</value></data>
   <data name="Settings_RefreshMonitorsTooltip" xml:space="preserve"><value>Rescan connected monitors</value></data>
@@ -112,6 +114,11 @@ Apply this value?</value></data>
   <data name="Settings_DebugNoData" xml:space="preserve"><value>No data — waiting for a reading…</value></data>
   <data name="Settings_NoCameras" xml:space="preserve"><value>No cameras detected</value></data>
   <data name="Settings_AboutTooltip" xml:space="preserve"><value>About</value></data>
+  <data name="Settings_Reset" xml:space="preserve"><value>Reset settings</value></data>
+  <data name="Settings_ResetTitle" xml:space="preserve"><value>Reset settings</value></data>
+  <data name="Settings_ResetConfirm" xml:space="preserve"><value>Restore all settings to their default values?
+
+This will also reset all monitor curves, camera selection, language, theme, and autostart.</value></data>
 
   <data name="CameraSettings_Title" xml:space="preserve"><value>Camera Settings</value></data>
   <data name="CameraSettings_Resolution" xml:space="preserve"><value>Resolution</value></data>

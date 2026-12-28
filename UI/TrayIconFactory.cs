@@ -63,5 +63,6 @@ internal static class TrayIconFactory
     }
 
     public static WindowIcon Gold() => CreateSun(255, 215, 0);
+    public static WindowIcon Orange() => CreateSun(255, 95, 0);
     public static WindowIcon Gray() => CreateSun(150, 150, 150);
 }

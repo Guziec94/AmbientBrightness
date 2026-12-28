@@ -15,12 +15,12 @@ Najnowsze wydanie: [GitHub Releases (latest)](https://github.com/Guziec94/Ambien
 *(Paczki z Releases są self-contained — nie wymagają osobnej instalacji .NET.)*
 
 ## Funkcje
-- **Ikona w trayu**: złota (aktywna), szara (wyłączona lub kamera zajęta); menu PPM z szybkim przełączaniem, natychmiastowym ustawieniem jasności, ustawieniami, oknem `O programie` i wyjściem. Przy 2+ aktywnych monitorach tooltip jest wieloliniowy ze skróconymi nazwami.
+- **Ikona w trayu**: żółta (aktywna), pomarańczowa (trwa jednorazowy pomiar i ustawianie jasności), szara (wyłączona lub kamera zajęta); menu PPM z szybkim przełączaniem, rozwijanym podmenu `Ustaw jasność teraz` (`Wszystkie monitory` lub wybrany ekran), ustawieniami, oknem `O programie` i wyjściem. Przy 2+ aktywnych monitorach tooltip jest wieloliniowy ze skróconymi nazwami.
 - **Osobne krzywe per monitor**: interaktywny edytor krzywej dla każdego wykrytego ekranu (domyślnie: `25→25%`, `230→75%`), osobny checkbox aktywacji, natychmiastowy zapis i zamykanie okien klawiszem `Esc`.
 - **Zarządzanie monitorami**: asynchroniczne ładowanie, przycisk ponownego skanowania (`↻`), obsługa wyłączonych ekranów oraz (na Linuxie) przełącznik (`👁`) pokazujący nieobsługiwane ekrany bez DDC/CI.
 - **Regulacja i benchmark**: suwak interwału (`0 s`–`5 min`), wygładzanie EMA, histereza oraz benchmark szybkości wszystkich monitorów (`⚡`) z ostrzeżeniem o epilepsji i możliwością anulowania.
-- **Ustawienia kamery (`⚙`)**: wybór rozdzielczości/FPS, opcjonalny podgląd na żywo, sekcja testu odczytu z panelem `Debug` i obsługa zajętej kamery.
-- **Personalizacja**: język (`Polski` / `English`), motyw (`System` / `Jasny` / `Ciemny`) i `Uruchamiaj z systemem`.
+- **Ustawienia kamery (`⚙`)**: dioda statusu kamery (zielona = aktywna, czerwona = nieaktywna) obok etykiety `Kamera`, wybór rozdzielczości/FPS, opcjonalny podgląd na żywo, sekcja testu odczytu z panelem `Debug` i obsługa zajętej kamery.
+- **Personalizacja**: język (`Polski` / `English`), motyw (`System` / `Jasny` / `Ciemny`), `Uruchamiaj z systemem` i `Resetuj ustawienia` (z potwierdzeniem).
 
 ## Dokumentacja (Wiki)
 - [Jak to działa](https://github.com/Guziec94/AmbientBrightness/wiki/How-it-works-PL) — backendy jasności, uprawnienia KDE/I2C, przechwytywanie V4L2, wygładzanie

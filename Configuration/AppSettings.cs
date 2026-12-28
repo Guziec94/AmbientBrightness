@@ -79,4 +79,25 @@ public sealed class AppSettings
         }
         catch { /* brak uprawnień itp. - ignorujemy */ }
     }
+
+    /// <summary>Przywraca wszystkie ustawienia do wartości domyślnych.</summary>
+    public void ResetToDefaults()
+    {
+        var d = new AppSettings();
+        Enabled = d.Enabled;
+        IntervalSeconds = d.IntervalSeconds;
+        CameraIndex = d.CameraIndex;
+        CameraName = d.CameraName;
+        CameraWidth = d.CameraWidth;
+        CameraHeight = d.CameraHeight;
+        CameraFps = d.CameraFps;
+        SelectedMonitor = d.SelectedMonitor;
+        Theme = d.Theme;
+        Language = d.Language;
+        Curve = d.Curve;
+        MonitorProfiles = d.MonitorProfiles;
+        Smoothing = d.Smoothing;
+        Hysteresis = d.Hysteresis;
+        ExposureValue = d.ExposureValue;
+    }
 }

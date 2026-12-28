@@ -5,6 +5,7 @@ using AmbientBrightness.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -147,6 +148,13 @@ public sealed class SettingsWindow : Window
         Padding = new Thickness(12, 6),
         IsVisible = OperatingSystem.IsLinux(),
     };
+    private readonly Button _btnReset = new()
+    {
+        Content = Strings.Settings_Reset,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Center,
+        Padding = new Thickness(12, 6),
+    };
     private readonly Button _btnAbout = new()
     {
         Content = Strings.Settings_AboutTooltip,
@@ -158,6 +166,16 @@ public sealed class SettingsWindow : Window
     private double? _lastMeasured;
     private bool _loading = true;
     private CancellationTokenSource? _benchmarkCts;
+    private static readonly IBrush CameraLedOnBrush = new SolidColorBrush(Color.FromRgb(34, 197, 94));
+    private static readonly IBrush CameraLedOffBrush = new SolidColorBrush(Color.FromRgb(239, 68, 68));
+    private readonly Ellipse _cameraLed = new()
+    {
+        Width = 9,
+        Height = 9,
+        Fill = CameraLedOffBrush,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+    private bool? _lastCameraActive;
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private bool _hasPendingSave;
 
@@ -232,16 +250,35 @@ public sealed class SettingsWindow : Window
         UiHelpers.AddRow(brightnessGrid, 1, Strings.Settings_Smoothing, _numSmoothing, bottomMargin: 8, tooltip: Strings.Settings_SmoothingTooltip);
         UiHelpers.AddRow(brightnessGrid, 2, Strings.Settings_Hysteresis, _numHysteresis, bottomMargin: 8, tooltip: Strings.Settings_HysteresisTooltip);
 
+        var camLabel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0),
+        };
+        camLabel.Children.Add(new TextBlock { Text = Strings.Settings_Camera, VerticalAlignment = VerticalAlignment.Center });
+        camLabel.Children.Add(_cameraLed);
+        Grid.SetRow(camLabel, 3);
+        Grid.SetColumn(camLabel, 0);
+        brightnessGrid.Children.Add(camLabel);
+
         var camRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         camRow.Children.Add(_cmbCamera);
         Grid.SetColumn(_btnCameraSettings, 1);
         camRow.Children.Add(_btnCameraSettings);
-        UiHelpers.AddRow(brightnessGrid, 3, Strings.Settings_Camera, camRow, bottomMargin: 0);
+        Grid.SetRow(camRow, 3);
+        Grid.SetColumn(camRow, 1);
+        brightnessGrid.Children.Add(camRow);
         brightnessBody.Children.Add(brightnessGrid);
         leftColumn.Children.Add(UiHelpers.MakeGroup(brightnessBody));
         UpdateFixI2cButtonState();
         leftColumn.Children.Add(_btnFixI2cPermissions);
-        leftColumn.Children.Add(_btnAbout);
+        var footerRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,8,*") };
+        footerRow.Children.Add(_btnReset);
+        Grid.SetColumn(_btnAbout, 2);
+        footerRow.Children.Add(_btnAbout);
+        leftColumn.Children.Add(footerRow);
 
         // Kolumna 2: Krzywe monitorów + odczyt bieżących warunków
         ToolTip.SetTip(_btnShowUnsupported, Strings.Settings_ShowUnsupportedTooltip);
@@ -368,6 +405,7 @@ public sealed class SettingsWindow : Window
         _btnBenchmark.Click += async (_, _) => await RunBenchmarkAsync();
         _btnCameraSettings.Click += async (_, _) => await OpenCameraSettingsAsync();
         _btnFixI2cPermissions.Click += async (_, _) => await FixI2cPermissionsAsync();
+        _btnReset.Click += async (_, _) => await ResetSettingsAsync();
         _btnAbout.Click += async (_, _) =>
         {
             var about = new AboutWindow(Icon);
@@ -378,6 +416,9 @@ public sealed class SettingsWindow : Window
         if (_lightService.LastValue is { } initial)
             OnLightMeasured(initial);
 
+        UpdateCameraLed(CameraLightSensor.IsActive);
+        CameraLightSensor.ActiveChanged += OnCameraActiveChanged;
+
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { Close(); e.Handled = true; }
@@ -387,37 +428,91 @@ public sealed class SettingsWindow : Window
             _benchmarkCts?.Cancel();
             FlushPendingSave();
             _saveTimer.Stop();
+            CameraLightSensor.ActiveChanged -= OnCameraActiveChanged;
             _lightService.Measured -= OnLightMeasured;
             CameraLightSensor.CaptureDebug = false;
         };
-        Opened += async (_, _) => await LoadMonitorsAsync();
+        Opened += async (_, _) =>
+        {
+            await Task.WhenAll(LoadCamerasAsync(), LoadMonitorsAsync());
+        };
+    }
+
+    private async Task ResetSettingsAsync()
+    {
+        bool confirmed = await DialogWindow.ConfirmAsync(
+            this,
+            Strings.Settings_ResetTitle,
+            Strings.Settings_ResetConfirm,
+            Icon);
+        if (!confirmed || !IsVisible) return;
+
+        _saveTimer.Stop();
+        _hasPendingSave = false;
+        _loading = true;
+        _s.ResetToDefaults();
+        _s.Save();
+        try { Autostart.Set(false); } catch { /* brak dostępu do rejestru / autostartu */ }
+        Strings.SetLanguage(_s.Language);
+        App.ApplyTheme(_s.Theme);
+        _onChanged(true);
+    }
+
+    private void OnCameraActiveChanged(bool active) =>
+        Dispatcher.UIThread.Post(() => UpdateCameraLed(active));
+
+    private void UpdateCameraLed(bool active)
+    {
+        if (_lastCameraActive == active) return;
+        _lastCameraActive = active;
+        _cameraLed.Fill = active ? CameraLedOnBrush : CameraLedOffBrush;
+        ToolTip.SetTip(_cameraLed, active ? Strings.Settings_CameraActive : Strings.Settings_CameraInactive);
     }
 
     private void LoadDevices()
     {
-        var cameras = CameraPlatform.ListCameras();
-        if (cameras.Count == 0)
-        {
-            _cmbCamera.ItemsSource = new[] { Strings.Settings_NoCameras };
-            _cmbCamera.SelectedIndex = 0;
-            _cmbCamera.IsEnabled = false;
-            _btnCameraSettings.IsEnabled = false;
-        }
-        else
-        {
-            _cmbCamera.ItemsSource = cameras;
-            int camIdx = !string.IsNullOrWhiteSpace(_s.CameraName)
-                ? cameras.FindIndex(c => string.Equals(c.Name, _s.CameraName, StringComparison.OrdinalIgnoreCase))
-                : -1;
-            if (camIdx < 0) camIdx = cameras.FindIndex(c => c.Index == _s.CameraIndex);
-            _cmbCamera.SelectedIndex = camIdx >= 0 ? camIdx : 0;
-        }
+        _cmbCamera.IsEnabled = false;
+        _btnCameraSettings.IsEnabled = false;
 
         _monitorTabs.Clear();
         _tabsMonitors.Items.Clear();
         _tabsMonitors.IsVisible = true;
         _lblNoMonitors.IsVisible = false;
         _btnBenchmark.IsEnabled = false;
+    }
+
+    private async Task LoadCamerasAsync()
+    {
+        var cameras = await Task.Run(CameraPlatform.ListCameras);
+        if (!IsVisible) return;
+
+        bool prevLoading = _loading;
+        _loading = true;
+        try
+        {
+            if (cameras.Count == 0)
+            {
+                _cmbCamera.ItemsSource = new[] { Strings.Settings_NoCameras };
+                _cmbCamera.SelectedIndex = 0;
+                _cmbCamera.IsEnabled = false;
+                _btnCameraSettings.IsEnabled = false;
+            }
+            else
+            {
+                _cmbCamera.ItemsSource = cameras;
+                int camIdx = !string.IsNullOrWhiteSpace(_s.CameraName)
+                    ? cameras.FindIndex(c => string.Equals(c.Name, _s.CameraName, StringComparison.OrdinalIgnoreCase))
+                    : -1;
+                if (camIdx < 0) camIdx = cameras.FindIndex(c => c.Index == _s.CameraIndex);
+                _cmbCamera.SelectedIndex = camIdx >= 0 ? camIdx : 0;
+                _cmbCamera.IsEnabled = true;
+                _btnCameraSettings.IsEnabled = true;
+            }
+        }
+        finally
+        {
+            _loading = prevLoading;
+        }
     }
 
     private async Task LoadMonitorsAsync()

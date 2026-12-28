@@ -69,6 +69,8 @@ public static class Strings
     public static string Settings_Hysteresis => Get(nameof(Settings_Hysteresis));
     public static string Settings_HysteresisTooltip => Get(nameof(Settings_HysteresisTooltip));
     public static string Settings_Camera => Get(nameof(Settings_Camera));
+    public static string Settings_CameraActive => Get(nameof(Settings_CameraActive));
+    public static string Settings_CameraInactive => Get(nameof(Settings_CameraInactive));
     public static string Settings_Monitor => Get(nameof(Settings_Monitor));
     public static string Settings_MonitorsHeader => Get(nameof(Settings_MonitorsHeader));
     public static string Settings_RefreshMonitorsTooltip => Get(nameof(Settings_RefreshMonitorsTooltip));
@@ -95,6 +97,9 @@ public static class Strings
     public static string Settings_DebugNoData => Get(nameof(Settings_DebugNoData));
     public static string Settings_NoCameras => Get(nameof(Settings_NoCameras));
     public static string Settings_AboutTooltip => Get(nameof(Settings_AboutTooltip));
+    public static string Settings_Reset => Get(nameof(Settings_Reset));
+    public static string Settings_ResetTitle => Get(nameof(Settings_ResetTitle));
+    public static string Settings_ResetConfirm => Get(nameof(Settings_ResetConfirm));
 
     public static string CameraSettings_Title => Get(nameof(CameraSettings_Title));
     public static string CameraSettings_Resolution => Get(nameof(CameraSettings_Resolution));

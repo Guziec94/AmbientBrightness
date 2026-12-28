@@ -315,7 +315,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
         _controlsSaved = false;
     }
 
-    public bool TryReadLuma(out double luma, int timeoutMs = 1500)
+    public unsafe bool TryReadLuma(out double luma, int timeoutMs = 1500)
     {
         luma = 0;
         if (!DequeueFrame(timeoutMs, out int bufIndex, out int bytesUsed))
@@ -323,8 +323,12 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
         try
         {
-            CopyBuffer(bufIndex, bytesUsed);
-            return TryComputeLuma(_rawBuf.AsSpan(0, bytesUsed), out luma);
+            var (ptr, _) = _buffers[bufIndex];
+            if (PixelFormat == V4L2_PIX_FMT_MJPEG)
+                return TryComputeMjpegLuma(ptr, bytesUsed, out luma);
+
+            var data = new ReadOnlySpan<byte>((void*)ptr, bytesUsed);
+            return TryComputeLuma(data, out luma);
         }
         finally
         {
@@ -342,6 +346,14 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
         try
         {
+            if (PixelFormat == V4L2_PIX_FMT_MJPEG)
+            {
+                if (!TryDecodeMjpegPtr(_buffers[bufIndex].Ptr, bytesUsed, out width, out height))
+                    return false;
+                bgra = _bgraBuf;
+                return true;
+            }
+
             CopyBuffer(bufIndex, bytesUsed);
             if (!TryConvertToBgra(_rawBuf.AsSpan(0, bytesUsed), out width, out height))
                 return false;
@@ -393,9 +405,9 @@ internal sealed class LinuxV4l2Capture : IDisposable
         if (pollRes <= 0 || (pfd.Revents & POLLIN) == 0)
             return false;
 
-        var buf = new byte[88];
-        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
-        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(60, 4), V4L2_MEMORY_MMAP);
+        Span<byte> buf = stackalloc byte[88];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(60, 4), V4L2_MEMORY_MMAP);
 
         if (IoctlRetry(_fd, VIDIOC_DQBUF, buf) != 0)
         {
@@ -404,12 +416,12 @@ internal sealed class LinuxV4l2Capture : IDisposable
             return false;
         }
 
-        bufIndex = (int)BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(0, 4));
+        bufIndex = (int)BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(0, 4));
         if (bufIndex < 0 || bufIndex >= _buffers.Count)
             return false;
 
         int maxLen = (int)_buffers[bufIndex].Length;
-        int used = (int)BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(8, 4));
+        int used = (int)BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(8, 4));
         bytesUsed = used > 0 && used <= maxLen ? used : maxLen;
         if (bytesUsed <= 0)
         {
@@ -423,10 +435,10 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private void RequeueBuffer(int bufIndex)
     {
         if (_fd < 0 || bufIndex < 0 || bufIndex >= _buffers.Count) return;
-        var buf = new byte[88];
-        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0, 4), (uint)bufIndex);
-        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
-        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(60, 4), V4L2_MEMORY_MMAP);
+        Span<byte> buf = stackalloc byte[88];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(0, 4), (uint)bufIndex);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(60, 4), V4L2_MEMORY_MMAP);
         IoctlRetry(_fd, VIDIOC_QBUF, buf);
     }
 
@@ -440,6 +452,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private bool TryComputeLuma(ReadOnlySpan<byte> data, out double luma)
     {
         luma = 0;
+        int step = Math.Max(1, Math.Min(Width, Height) / 160);
         switch (PixelFormat)
         {
             case V4L2_PIX_FMT_YUYV:
@@ -447,11 +460,11 @@ internal sealed class LinuxV4l2Capture : IDisposable
                 int stride = BytesPerLine >= Width * 2 ? BytesPerLine : Width * 2;
                 long sum = 0;
                 long count = 0;
-                for (int y = 0; y < Height; y++)
+                for (int y = 0; y < Height; y += step)
                 {
                     int row = y * stride;
                     if (row + Width * 2 > data.Length) break;
-                    for (int x = 0; x < Width; x++)
+                    for (int x = 0; x < Width; x += step)
                     {
                         sum += data[row + x * 2];
                         count++;
@@ -467,11 +480,11 @@ internal sealed class LinuxV4l2Capture : IDisposable
                 int stride = BytesPerLine >= Width ? BytesPerLine : Width;
                 long sum = 0;
                 long count = 0;
-                for (int y = 0; y < Height; y++)
+                for (int y = 0; y < Height; y += step)
                 {
                     int row = y * stride;
                     if (row + Width > data.Length) break;
-                    for (int x = 0; x < Width; x++)
+                    for (int x = 0; x < Width; x += step)
                     {
                         sum += data[row + x];
                         count++;
@@ -481,24 +494,32 @@ internal sealed class LinuxV4l2Capture : IDisposable
                 luma = (double)sum / count;
                 return true;
             }
-            case V4L2_PIX_FMT_MJPEG:
-            {
-                if (!TryDecodeMjpeg(data, out int w, out int h)) return false;
-                int pixels = w * h;
-                long sumB = 0, sumG = 0, sumR = 0;
-                for (int i = 0; i < pixels; i++)
-                {
-                    int o = i * 4;
-                    sumB += _bgraBuf[o];
-                    sumG += _bgraBuf[o + 1];
-                    sumR += _bgraBuf[o + 2];
-                }
-                luma = (0.114 * sumB + 0.587 * sumG + 0.299 * sumR) / pixels;
-                return true;
-            }
             default:
                 return false;
         }
+    }
+
+    private bool TryComputeMjpegLuma(nint ptr, int length, out double luma)
+    {
+        luma = 0;
+        if (!TryDecodeMjpegPtr(ptr, length, out int w, out int h)) return false;
+        int step = Math.Max(1, Math.Min(w, h) / 160);
+        long sumB = 0, sumG = 0, sumR = 0, count = 0;
+        for (int y = 0; y < h; y += step)
+        {
+            int rowOffset = y * w * 4;
+            for (int x = 0; x < w; x += step)
+            {
+                int o = rowOffset + x * 4;
+                sumB += _bgraBuf[o];
+                sumG += _bgraBuf[o + 1];
+                sumR += _bgraBuf[o + 2];
+                count++;
+            }
+        }
+        if (count == 0) return false;
+        luma = (0.114 * sumB + 0.587 * sumG + 0.299 * sumR) / count;
+        return true;
     }
 
     private bool TryConvertToBgra(ReadOnlySpan<byte> data, out int outW, out int outH)
@@ -595,6 +616,26 @@ internal sealed class LinuxV4l2Capture : IDisposable
         dst[pos++] = 255;
     }
 
+    private unsafe bool TryDecodeMjpegPtr(nint ptr, int length, out int outW, out int outH)
+    {
+        outW = Width;
+        outH = Height;
+        using var skData = SKData.Create(ptr, length);
+        if (skData == null) return false;
+        using var codec = SKCodec.Create(skData);
+        if (codec == null) return false;
+
+        outW = codec.Info.Width;
+        outH = codec.Info.Height;
+        int needed = outW * outH * 4;
+        if (_bgraBuf.Length < needed)
+            _bgraBuf = new byte[needed];
+
+        var info = new SKImageInfo(outW, outH, SKColorType.Bgra8888, SKAlphaType.Opaque);
+        fixed (byte* dst = _bgraBuf)
+            return codec.GetPixels(info, (nint)dst) == SKCodecResult.Success;
+    }
+
     private bool TryDecodeMjpeg(ReadOnlySpan<byte> data, out int outW, out int outH)
     {
         outW = Width;
@@ -610,14 +651,10 @@ internal sealed class LinuxV4l2Capture : IDisposable
             _bgraBuf = new byte[needed];
 
         var info = new SKImageInfo(outW, outH, SKColorType.Bgra8888, SKAlphaType.Opaque);
-        var handle = GCHandle.Alloc(_bgraBuf, GCHandleType.Pinned);
-        try
+        unsafe
         {
-            return codec.GetPixels(info, handle.AddrOfPinnedObject()) == SKCodecResult.Success;
-        }
-        finally
-        {
-            handle.Free();
+            fixed (byte* dst = _bgraBuf)
+                return codec.GetPixels(info, (nint)dst) == SKCodecResult.Success;
         }
     }
 
@@ -754,7 +791,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
         return (min, max, def);
     }
 
-    private static int IoctlRetry(int fd, ulong request, byte[] buffer)
+    private static int IoctlRetry(int fd, ulong request, Span<byte> buffer)
     {
         int res;
         do
