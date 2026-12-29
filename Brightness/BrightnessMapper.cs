@@ -4,6 +4,10 @@ namespace AmbientBrightness.Brightness;
 
 public static class BrightnessMapper
 {
+    public static List<CurvePoint> SoftPreset() => new() { new(25, 15), new(128, 35), new(230, 60) };
+    public static List<CurvePoint> BalancedPreset() => new() { new(25, 25), new(230, 75) };
+    public static List<CurvePoint> BrightPreset() => new() { new(25, 35), new(128, 65), new(230, 90) };
+
     /// <summary>Zwraca posortowane punkty krzywej (domyślna 2-punktowa linia gdy brak zapisanych punktów).</summary>
     public static List<CurvePoint> GetEffectiveCurve(IReadOnlyList<CurvePoint>? curve)
     {

@@ -13,27 +13,112 @@ public sealed class DdcBrightnessBackend : IBrightnessBackend
     private readonly object _rangeLock = new();
     private Dictionary<string, (uint Min, uint Max)> _cachedRanges = new(StringComparer.Ordinal);
 
-    public IEnumerable<MonitorOption> ListMonitors()
+    public IEnumerable<MonitorOption> ListMonitors() => ListMonitors(Array.Empty<string>(), out _);
+
+    internal List<MonitorOption> ListMonitors(IReadOnlyCollection<string> wmiInstanceNames, out HashSet<string> disabledWmiInstances)
     {
         var result = new List<MonitorOption>();
         var ranges = new Dictionary<string, (uint Min, uint Max)>(StringComparer.Ordinal);
+        var activeAdapters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        disabledWmiInstances = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         ForEachDdcMonitor((deviceName, i, m) =>
         {
-            if (!MonitorNative.GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out _, out uint max) || max <= min)
-                return true;
+            if (!string.IsNullOrEmpty(deviceName))
+                activeAdapters.Add(deviceName);
 
             string key = $"{deviceName}#{i}";
-            ranges[key] = (min, max);
-
             string desc = string.IsNullOrWhiteSpace(m.szPhysicalMonitorDescription)
                 ? Strings.Monitor_External
                 : m.szPhysicalMonitorDescription.Trim();
             string suffix = string.IsNullOrEmpty(deviceName) ? "" : $" ({deviceName})";
-            result.Add(new MonitorOption($"{Prefix}{key}", $"{desc}{suffix}"));
+
+            if (MonitorNative.GetMonitorBrightness(m.hPhysicalMonitor, out uint min, out _, out uint max) && max > min)
+            {
+                ranges[key] = (min, max);
+                result.Add(new MonitorOption($"{Prefix}{key}", $"{desc}{suffix}"));
+                return true;
+            }
+
+            // Monitory bez DDC/CI zgłaszamy jako nieobsługiwane — pomijamy ekran wbudowany obsługiwany przez WMI.
+            string? monInterfaceId = TryGetMonitorDeviceId(deviceName, (uint)i);
+            if (!MatchesAnyWmiInstance(monInterfaceId, wmiInstanceNames))
+                result.Add(new MonitorOption($"unsupported:{key}", $"{desc}{suffix}", IsActive: false, IsSupported: false));
             return true;
         });
+
+        // Wykrywanie podłączonych, lecz wyłączonych w ustawieniach Windows ekranów (brak HMONITOR).
+        foreach (var (adapterName, monDesc, monId) in EnumerateInactiveConnectedMonitors(activeAdapters))
+        {
+            string? matchedWmi = wmiInstanceNames.FirstOrDefault(w => BrightnessController.DoesWindowsInterfaceMatchWmi(monId, w));
+            if (matchedWmi != null)
+            {
+                disabledWmiInstances.Add(matchedWmi);
+                continue;
+            }
+
+            string desc = string.IsNullOrWhiteSpace(monDesc) ? Strings.Monitor_External : monDesc.Trim();
+            result.Add(new MonitorOption($"disabled:{adapterName}#0", $"{desc} ({adapterName})", IsActive: false, IsSupported: true));
+        }
+
         lock (_rangeLock)
             _cachedRanges = ranges;
+        return result;
+    }
+
+    private static bool MatchesAnyWmiInstance(string? deviceInterfaceId, IReadOnlyCollection<string> wmiInstanceNames) =>
+        wmiInstanceNames.Count > 0 && wmiInstanceNames.Any(w => BrightnessController.DoesWindowsInterfaceMatchWmi(deviceInterfaceId, w));
+
+    private static string? TryGetMonitorDeviceId(string adapterName, uint monitorIndex)
+    {
+        if (string.IsNullOrEmpty(adapterName)) return null;
+        try
+        {
+            var mon = new MonitorNative.DISPLAY_DEVICE { cb = Marshal.SizeOf<MonitorNative.DISPLAY_DEVICE>() };
+            if (MonitorNative.EnumDisplayDevices(adapterName, monitorIndex, ref mon, MonitorNative.EDD_GET_DEVICE_INTERFACE_NAME) &&
+                !string.IsNullOrWhiteSpace(mon.DeviceID))
+                return mon.DeviceID;
+
+            mon = new MonitorNative.DISPLAY_DEVICE { cb = Marshal.SizeOf<MonitorNative.DISPLAY_DEVICE>() };
+            if (MonitorNative.EnumDisplayDevices(adapterName, monitorIndex, ref mon, 0) &&
+                !string.IsNullOrWhiteSpace(mon.DeviceID))
+                return mon.DeviceID;
+        }
+        catch { /* ignoruj błędy Win32 */ }
+        return null;
+    }
+
+    private static List<(string AdapterName, string? Description, string? DeviceId)> EnumerateInactiveConnectedMonitors(
+        HashSet<string> activeAdapters)
+    {
+        var result = new List<(string, string?, string?)>();
+        try
+        {
+            for (uint i = 0; ; i++)
+            {
+                var adapter = new MonitorNative.DISPLAY_DEVICE { cb = Marshal.SizeOf<MonitorNative.DISPLAY_DEVICE>() };
+                if (!MonitorNative.EnumDisplayDevices(null, i, ref adapter, 0))
+                    break;
+
+                if ((adapter.StateFlags & MonitorNative.DISPLAY_DEVICE_MIRRORING_DRIVER) != 0)
+                    continue;
+                if ((adapter.StateFlags & MonitorNative.DISPLAY_DEVICE_ACTIVE) != 0 ||
+                    activeAdapters.Contains(adapter.DeviceName))
+                    continue;
+
+                var mon = new MonitorNative.DISPLAY_DEVICE { cb = Marshal.SizeOf<MonitorNative.DISPLAY_DEVICE>() };
+                if (!MonitorNative.EnumDisplayDevices(adapter.DeviceName, 0, ref mon, MonitorNative.EDD_GET_DEVICE_INTERFACE_NAME))
+                    continue;
+
+                if ((mon.StateFlags & MonitorNative.DISPLAY_DEVICE_ACTIVE) != 0)
+                    continue;
+                if (string.IsNullOrWhiteSpace(mon.DeviceID))
+                    continue;
+
+                result.Add((adapter.DeviceName, mon.DeviceString, mon.DeviceID));
+            }
+        }
+        catch { /* ignoruj błędy Win32 */ }
         return result;
     }
 

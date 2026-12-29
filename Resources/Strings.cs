@@ -31,7 +31,6 @@ public static class Strings
     public static string Common_DefaultFem => Get(nameof(Common_DefaultFem));
     public static string Common_UnsavedChanges => Get(nameof(Common_UnsavedChanges));
 
-    public static string Tray_Auto => Get(nameof(Tray_Auto));
     public static string Tray_CameraBusyDetails => Get(nameof(Tray_CameraBusyDetails));
     public static string Tray_ApplyNow => Get(nameof(Tray_ApplyNow));
     public static string Tray_Settings => Get(nameof(Tray_Settings));
@@ -71,7 +70,6 @@ public static class Strings
     public static string Settings_Camera => Get(nameof(Settings_Camera));
     public static string Settings_CameraActive => Get(nameof(Settings_CameraActive));
     public static string Settings_CameraInactive => Get(nameof(Settings_CameraInactive));
-    public static string Settings_Monitor => Get(nameof(Settings_Monitor));
     public static string Settings_MonitorsHeader => Get(nameof(Settings_MonitorsHeader));
     public static string Settings_RefreshMonitorsTooltip => Get(nameof(Settings_RefreshMonitorsTooltip));
     public static string Settings_ShowUnsupportedTooltip => Get(nameof(Settings_ShowUnsupportedTooltip));
@@ -80,6 +78,10 @@ public static class Strings
     public static string Settings_MonitorUnsupported => Get(nameof(Settings_MonitorUnsupported));
     public static string Settings_MonitorUnsupportedHint => Get(nameof(Settings_MonitorUnsupportedHint));
     public static string Settings_NoMonitors => Get(nameof(Settings_NoMonitors));
+    public static string Settings_PresetSoft => Get(nameof(Settings_PresetSoft));
+    public static string Settings_PresetBalanced => Get(nameof(Settings_PresetBalanced));
+    public static string Settings_PresetBright => Get(nameof(Settings_PresetBright));
+    public static string Settings_PresetsTooltip => Get(nameof(Settings_PresetsTooltip));
     public static string Settings_Theme => Get(nameof(Settings_Theme));
     public static string Settings_ThemeSystem => Get(nameof(Settings_ThemeSystem));
     public static string Settings_ThemeLight => Get(nameof(Settings_ThemeLight));
@@ -87,10 +89,7 @@ public static class Strings
     public static string Settings_Language => Get(nameof(Settings_Language));
     public static string Settings_CurveLabel => Get(nameof(Settings_CurveLabel));
     public static string Settings_MeasureHeader => Get(nameof(Settings_MeasureHeader));
-    public static string Settings_Measure => Get(nameof(Settings_Measure));
-    public static string Settings_Continuous => Get(nameof(Settings_Continuous));
     public static string Settings_ReadingEmpty => Get(nameof(Settings_ReadingEmpty));
-    public static string Settings_ReadingMeasuring => Get(nameof(Settings_ReadingMeasuring));
     public static string Settings_ReadingUnavailable => Get(nameof(Settings_ReadingUnavailable));
     public static string Settings_ReadingValue(double luma, double percent) => Format(nameof(Settings_ReadingValue), luma, percent);
     public static string Settings_Debug => Get(nameof(Settings_Debug));
@@ -104,7 +103,6 @@ public static class Strings
     public static string CameraSettings_Title => Get(nameof(CameraSettings_Title));
     public static string CameraSettings_Resolution => Get(nameof(CameraSettings_Resolution));
     public static string CameraSettings_Fps => Get(nameof(CameraSettings_Fps));
-    public static string CameraSettings_Exposure => Get(nameof(CameraSettings_Exposure));
     public static string CameraSettings_LivePreview => Get(nameof(CameraSettings_LivePreview));
     public static string CameraSettings_SystemSettingsTooltip => Get(nameof(CameraSettings_SystemSettingsTooltip));
     public static string CameraSettings_SystemSettingsMissing => Get(nameof(CameraSettings_SystemSettingsMissing));
@@ -143,6 +141,6 @@ public static class Strings
         int index, string mode, double readMs,
         double width, double height, double fps, string fourCc,
         double autoExp, double exp, double gain,
-        double brightness, double contrast) =>
-        Format(nameof(Camera_DebugFormat), index, mode, readMs, width, height, fps, fourCc, autoExp, exp, gain, brightness, contrast);
+        double brightness, double contrast, int framesRead) =>
+        Format(nameof(Camera_DebugFormat), index, mode, readMs, width, height, fps, fourCc, autoExp, exp, gain, brightness, contrast, framesRead);
 }

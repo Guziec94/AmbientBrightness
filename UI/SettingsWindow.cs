@@ -30,13 +30,6 @@ public sealed class SettingsWindow : Window
         public required CurveEditorControl Curve { get; init; }
     }
 
-    private static readonly double[] IntervalSteps =
-    {
-        0, 1, 1.5, 2, 3, 4, 5, 6, 8, 10,
-        15, 20, 30, 45, 60,
-        90, 120, 150, 180, 240, 300,
-    };
-
     private static readonly ThemeOption[] LanguageOptions =
     {
         new("pl", "Polski"),
@@ -52,7 +45,7 @@ public sealed class SettingsWindow : Window
     private readonly Slider _sldInterval = new()
     {
         Minimum = 0,
-        Maximum = IntervalSteps.Length - 1,
+        Maximum = UiHelpers.IntervalSteps.Length - 1,
         TickFrequency = 1,
         IsSnapToTickEnabled = true,
         VerticalAlignment = VerticalAlignment.Center,
@@ -134,6 +127,8 @@ public sealed class SettingsWindow : Window
     private readonly TabControl _tabsMonitors = new();
     private readonly List<MonitorTabState> _monitorTabs = new();
     private List<MonitorOption> _lastMonitors = new();
+    private int _monitorLoadGen;
+    private bool _refreshingMonitors;
     private readonly TextBlock _lblNoMonitors = new() { Text = Strings.Settings_NoMonitors, Opacity = 0.75, IsVisible = false };
     private readonly ComboBox _cmbTheme = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _cmbLanguage = new() { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = LanguageOptions };
@@ -353,9 +348,9 @@ public sealed class SettingsWindow : Window
 
         _chkAuto.IsChecked = _s.Enabled;
         _chkStartup.IsChecked = Autostart.IsEnabled;
-        int intervalIdx = FindNearestIntervalIndex(_s.IntervalSeconds);
+        int intervalIdx = UiHelpers.FindNearestIntervalIndex(_s.IntervalSeconds);
         _sldInterval.Value = intervalIdx;
-        _lblIntervalValue.Text = FormatInterval(IntervalSteps[intervalIdx]);
+        _lblIntervalValue.Text = UiHelpers.FormatInterval(UiHelpers.IntervalSteps[intervalIdx]);
         _numSmoothing.Value = (decimal)Math.Clamp(_s.Smoothing, 0.05, 1.0);
         _numHysteresis.Value = Math.Clamp(_s.Hysteresis, 0, 20);
         LoadDevices();
@@ -382,7 +377,7 @@ public sealed class SettingsWindow : Window
 
         _sldInterval.ValueChanged += (_, _) =>
         {
-            _lblIntervalValue.Text = FormatInterval(SelectedIntervalSeconds());
+            _lblIntervalValue.Text = UiHelpers.FormatInterval(SelectedIntervalSeconds());
             ScheduleSaveAndNotify();
         };
         _numSmoothing.ValueChanged += (_, _) => SaveAndNotify();
@@ -519,14 +514,25 @@ public sealed class SettingsWindow : Window
         }
     }
 
+    internal bool TryRefreshMonitors()
+    {
+        if (!IsVisible || _refreshingMonitors || _benchmarkCts != null || BrightnessController.BenchmarkActive)
+            return false;
+        _ = LoadMonitorsAsync();
+        return true;
+    }
+
     private async Task LoadMonitorsAsync()
     {
+        FlushPendingSave();
+        int gen = ++_monitorLoadGen;
+        _refreshingMonitors = true;
         _btnRefreshMonitors.IsEnabled = false;
         _btnBenchmark.IsEnabled = false;
         try
         {
             var monitors = await Task.Run(BrightnessController.ListIndividualMonitors);
-            if (!IsVisible) return;
+            if (!IsVisible || gen != _monitorLoadGen) return;
 
             _lastMonitors = monitors;
             ApplyMonitorTabsFromCache();
@@ -535,7 +541,9 @@ public sealed class SettingsWindow : Window
         }
         finally
         {
-            if (IsVisible)
+            if (gen == _monitorLoadGen)
+                _refreshingMonitors = false;
+            if (IsVisible && gen == _monitorLoadGen)
                 _btnRefreshMonitors.IsEnabled = true;
         }
     }
@@ -593,17 +601,13 @@ public sealed class SettingsWindow : Window
             var curve = new CurveEditorControl();
             if (mon.IsSupported)
                 curve.SetPoints(BrightnessMapper.GetEffectiveCurve(profile.Curve));
-            curve.CurveChanged += () =>
-            {
-                UpdateReadingLabel();
-                ScheduleSaveAndNotify();
-            };
 
             var chk = new CheckBox
             {
                 Content = Strings.Settings_MonitorEnabled,
                 IsChecked = controllable && profile.Enabled,
                 IsEnabled = controllable,
+                VerticalAlignment = VerticalAlignment.Center,
             };
             if (!mon.IsSupported)
             {
@@ -616,11 +620,59 @@ public sealed class SettingsWindow : Window
                 ToolTip.SetShowOnDisabled(chk, true);
             }
 
+            Button MakePresetButton(string label, Func<List<CurvePoint>> factory)
+            {
+                var btn = new Button
+                {
+                    Content = label,
+                    FontSize = 11,
+                    Padding = new Thickness(7, 2),
+                    MinHeight = 24,
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                ToolTip.SetTip(btn, Strings.Settings_PresetsTooltip);
+                btn.Click += (_, _) =>
+                {
+                    curve.SetPoints(factory());
+                    curve.CurrentLuma = _lastMeasured;
+                    UpdateReadingLabel();
+                    ScheduleSaveAndNotify();
+                };
+                return btn;
+            }
+
+            Button? btnSoft = null, btnBalanced = null, btnBright = null;
+            if (mon.IsSupported)
+            {
+                btnSoft = MakePresetButton(Strings.Settings_PresetSoft, BrightnessMapper.SoftPreset);
+                btnBalanced = MakePresetButton(Strings.Settings_PresetBalanced, BrightnessMapper.BalancedPreset);
+                btnBright = MakePresetButton(Strings.Settings_PresetBright, BrightnessMapper.BrightPreset);
+            }
+
+            var tabState = new MonitorTabState
+            {
+                Id = mon.Id,
+                DisplayName = mon.DisplayName,
+                IsDisplayActive = mon.IsActive,
+                IsSupported = mon.IsSupported,
+                EnabledCheckBox = chk,
+                Curve = curve,
+            };
+
+            curve.CurveChanged += () =>
+            {
+                UpdateReadingLabel();
+                ScheduleSaveAndNotify();
+            };
+
             void ApplyEnabledVisual()
             {
                 bool on = controllable && chk.IsChecked == true;
                 curve.IsEnabled = on;
                 curve.Opacity = on ? 1.0 : 0.45;
+                if (btnSoft != null) btnSoft.IsEnabled = on;
+                if (btnBalanced != null) btnBalanced.IsEnabled = on;
+                if (btnBright != null) btnBright.IsEnabled = on;
             }
             chk.IsCheckedChanged += (_, _) =>
             {
@@ -630,11 +682,30 @@ public sealed class SettingsWindow : Window
             ApplyEnabledVisual();
 
             var body = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-            chk.Margin = new Thickness(0, 0, 0, 6);
-            Grid.SetRow(chk, 0);
-            body.Children.Add(chk);
-            if (mon.IsSupported)
+            if (mon.IsSupported && btnSoft != null && btnBalanced != null && btnBright != null)
             {
+                var headerBar = new Grid
+                {
+                    ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                    Margin = new Thickness(0, 0, 0, 6),
+                };
+                Grid.SetColumn(chk, 0);
+                headerBar.Children.Add(chk);
+                var presets = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(8, 0, 0, 0),
+                };
+                presets.Children.Add(btnSoft);
+                presets.Children.Add(btnBalanced);
+                presets.Children.Add(btnBright);
+                Grid.SetColumn(presets, 1);
+                headerBar.Children.Add(presets);
+                Grid.SetRow(headerBar, 0);
+                body.Children.Add(headerBar);
+
                 ToolTip.SetTip(curve, Strings.Settings_CurveLabel);
                 curve.HorizontalAlignment = HorizontalAlignment.Stretch;
                 curve.VerticalAlignment = VerticalAlignment.Stretch;
@@ -643,6 +714,10 @@ public sealed class SettingsWindow : Window
             }
             else
             {
+                chk.Margin = new Thickness(0, 0, 0, 6);
+                Grid.SetRow(chk, 0);
+                body.Children.Add(chk);
+
                 var unsupportedText = new TextBlock
                 {
                     Text = Strings.Settings_MonitorUnsupported,
@@ -683,15 +758,7 @@ public sealed class SettingsWindow : Window
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 VerticalContentAlignment = VerticalAlignment.Stretch,
             });
-            _monitorTabs.Add(new MonitorTabState
-            {
-                Id = mon.Id,
-                DisplayName = mon.DisplayName,
-                IsDisplayActive = mon.IsActive,
-                IsSupported = mon.IsSupported,
-                EnabledCheckBox = chk,
-                Curve = curve,
-            });
+            _monitorTabs.Add(tabState);
         }
 
         int preferredIdx = preferredId != null
@@ -730,6 +797,7 @@ public sealed class SettingsWindow : Window
         if (val is null)
         {
             _lblReading.Text = Strings.Settings_ReadingUnavailable;
+            if (_chkDebug.IsChecked == true) UpdateDebugLabel();
             return;
         }
 
@@ -772,11 +840,13 @@ public sealed class SettingsWindow : Window
 
         _btnFixI2cPermissions.IsEnabled = false;
         bool ok = await Task.Run(LinuxI2cPermissions.TryGrantAccess);
+        if (!IsVisible) return;
         await DialogWindow.ShowInfoAsync(
             this,
             Strings.LinuxI2c_Title,
             ok ? Strings.LinuxI2c_Success : Strings.LinuxI2c_Failed,
             Icon);
+        if (!IsVisible) return;
         UpdateFixI2cButtonState();
     }
 
@@ -840,8 +910,8 @@ public sealed class SettingsWindow : Window
             }
 
             bool apply = await DialogWindow.ConfirmAsync(this, Strings.Settings_BenchmarkTitle, msg, Icon);
-            if (apply)
-                _sldInterval.Value = FindNearestIntervalIndex(slowest.Result.RecommendedIntervalSeconds);
+            if (apply && IsVisible)
+                _sldInterval.Value = UiHelpers.FindNearestIntervalIndex(slowest.Result.RecommendedIntervalSeconds);
         }
         finally
         {
@@ -872,33 +942,8 @@ public sealed class SettingsWindow : Window
 
     private double SelectedIntervalSeconds()
     {
-        int idx = Math.Clamp((int)Math.Round(_sldInterval.Value), 0, IntervalSteps.Length - 1);
-        return IntervalSteps[idx];
-    }
-
-    private static int FindNearestIntervalIndex(double seconds)
-    {
-        int best = 0;
-        double bestDiff = Math.Abs(IntervalSteps[0] - seconds);
-        for (int i = 1; i < IntervalSteps.Length; i++)
-        {
-            double diff = Math.Abs(IntervalSteps[i] - seconds);
-            if (diff < bestDiff)
-            {
-                bestDiff = diff;
-                best = i;
-            }
-        }
-        return best;
-    }
-
-    private static string FormatInterval(double seconds)
-    {
-        if (seconds < 60.0)
-            return $"{seconds:0.#} s";
-        int mins = (int)(seconds / 60);
-        int rem = (int)Math.Round(seconds - mins * 60);
-        return rem == 0 ? $"{mins} min" : $"{mins} min {rem} s";
+        int idx = Math.Clamp((int)Math.Round(_sldInterval.Value), 0, UiHelpers.IntervalSteps.Length - 1);
+        return UiHelpers.IntervalSteps[idx];
     }
 
     internal void SyncAutoAdjust(bool enabled)
@@ -945,10 +990,7 @@ public sealed class SettingsWindow : Window
         if (_cmbTheme.SelectedItem is ThemeOption theme)
             _s.Theme = theme.Id;
         if (_cmbLanguage.SelectedItem is ThemeOption lang)
-        {
             _s.Language = lang.Id;
-            Strings.SetLanguage(lang.Id);
-        }
         foreach (var tab in _monitorTabs)
         {
             if (!tab.IsSupported) continue;

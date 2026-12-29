@@ -29,7 +29,11 @@ public sealed class KdeScreenBrightnessBackend : IBrightnessBackend
 
     internal readonly record struct DisplayProperties(string? Label, bool? IsInternal, int? Brightness, int? MaxBrightness);
 
-    public IEnumerable<MonitorOption> ListMonitors()
+    public IEnumerable<MonitorOption> ListMonitors() =>
+        ListMonitors(LinuxI2cDdcReader.GetConnectedExternalDisplays());
+
+    internal List<MonitorOption> ListMonitors(
+        IReadOnlyList<(string Connector, string? BusPath, string? EdidModel)> connectedExternal)
     {
         var result = new List<MonitorOption>();
         var maxByKey = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -41,7 +45,6 @@ public sealed class KdeScreenBrightnessBackend : IBrightnessBackend
             "--user", "get-property", Service, RootPath, Service, "DisplaysDBusNames"
         }, timeoutMs: 2000);
 
-        var connectedExternal = LinuxI2cDdcReader.GetConnectedExternalDisplays();
         if (!string.IsNullOrWhiteSpace(namesOutput))
         {
             foreach (string displayName in ParseDisplayNames(namesOutput))

@@ -33,7 +33,8 @@ public sealed record CameraDebugInfo(
     double Gain,
     string FourCc,
     double ReadMs,
-    bool Reused)
+    bool Reused,
+    int FramesRead = 1)
 {
     public string ToDisplayText() => Strings.Camera_DebugFormat(
         Index,
@@ -41,5 +42,5 @@ public sealed record CameraDebugInfo(
         ReadMs,
         Width, Height, Fps, FourCc,
         AutoExposure, Exposure, Gain,
-        Brightness, Contrast);
+        Brightness, Contrast, FramesRead);
 }

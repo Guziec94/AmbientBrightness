@@ -24,7 +24,6 @@
   <data name="Common_DefaultFem" xml:space="preserve"><value>Domyślna</value></data>
   <data name="Common_UnsavedChanges" xml:space="preserve"><value>Masz niezapisane zmiany. Zamknąć okno bez zapisywania?</value></data>
 
-  <data name="Tray_Auto" xml:space="preserve"><value>Automatycznie</value></data>
   <data name="Tray_CameraBusyDetails" xml:space="preserve"><value>Kamera zajęta — szczegóły…</value></data>
   <data name="Tray_ApplyNow" xml:space="preserve"><value>Ustaw jasność teraz</value></data>
   <data name="Tray_Settings" xml:space="preserve"><value>Ustawienia…</value></data>
@@ -83,7 +82,6 @@ Ustawić tę wartość?</value></data>
   <data name="Settings_Camera" xml:space="preserve"><value>Kamera</value></data>
   <data name="Settings_CameraActive" xml:space="preserve"><value>Kamera aktywna</value></data>
   <data name="Settings_CameraInactive" xml:space="preserve"><value>Kamera nieaktywna</value></data>
-  <data name="Settings_Monitor" xml:space="preserve"><value>Monitor</value></data>
   <data name="Settings_MonitorsHeader" xml:space="preserve"><value>Monitory</value></data>
   <data name="Settings_RefreshMonitorsTooltip" xml:space="preserve"><value>Przeskanuj ponownie podłączone monitory</value></data>
   <data name="Settings_ShowUnsupportedTooltip" xml:space="preserve"><value>Pokaż/ukryj nieobsługiwane monitory (bez DDC/CI)</value></data>
@@ -92,6 +90,10 @@ Ustawić tę wartość?</value></data>
   <data name="Settings_MonitorUnsupported" xml:space="preserve"><value>Ten monitor nie obsługuje protokołu DDC/CI — edycja jego jasności nie jest możliwa.</value></data>
   <data name="Settings_MonitorUnsupportedHint" xml:space="preserve"><value>Monitor nie wspiera protokołu DDC/CI.</value></data>
   <data name="Settings_NoMonitors" xml:space="preserve"><value>Brak wykrytych obsługiwanych monitorów</value></data>
+  <data name="Settings_PresetSoft" xml:space="preserve"><value>Łagodna</value></data>
+  <data name="Settings_PresetBalanced" xml:space="preserve"><value>Zrównoważona</value></data>
+  <data name="Settings_PresetBright" xml:space="preserve"><value>Jasna</value></data>
+  <data name="Settings_PresetsTooltip" xml:space="preserve"><value>Szybkie presety krzywej jasności</value></data>
   <data name="Settings_Theme" xml:space="preserve"><value>Motyw</value></data>
   <data name="Settings_ThemeSystem" xml:space="preserve"><value>System</value></data>
   <data name="Settings_ThemeLight" xml:space="preserve"><value>Jasny</value></data>
@@ -104,10 +106,7 @@ Ustawić tę wartość?</value></data>
 • PPM lub Del: usuń punkt (min. 2)
 • Strzałki: ±1 (z Shift: ±5)</value></data>
   <data name="Settings_MeasureHeader" xml:space="preserve"><value>Test odczytu:</value></data>
-  <data name="Settings_Measure" xml:space="preserve"><value>Odczytaj</value></data>
-  <data name="Settings_Continuous" xml:space="preserve"><value>Ciągły odczyt jasności</value></data>
   <data name="Settings_ReadingEmpty" xml:space="preserve"><value>Wynik: –</value></data>
-  <data name="Settings_ReadingMeasuring" xml:space="preserve"><value>Wynik: odczytuję…</value></data>
   <data name="Settings_ReadingUnavailable" xml:space="preserve"><value>Wynik: kamera niedostępna</value></data>
   <data name="Settings_ReadingValue" xml:space="preserve"><value>Wynik: {0:F0} / 255 → {1:F0}%</value></data>
   <data name="Settings_Debug" xml:space="preserve"><value>Debug</value></data>
@@ -123,7 +122,6 @@ Zresetowane zostaną też krzywe wszystkich monitorów, wybór kamery, język, m
   <data name="CameraSettings_Title" xml:space="preserve"><value>Ustawienia kamery</value></data>
   <data name="CameraSettings_Resolution" xml:space="preserve"><value>Rozdzielczość</value></data>
   <data name="CameraSettings_Fps" xml:space="preserve"><value>FPS</value></data>
-  <data name="CameraSettings_Exposure" xml:space="preserve"><value>Ekspozycja</value></data>
   <data name="CameraSettings_LivePreview" xml:space="preserve"><value>Podgląd na żywo</value></data>
   <data name="CameraSettings_SystemSettingsTooltip" xml:space="preserve"><value>Otwórz systemowe ustawienia kamery</value></data>
   <data name="CameraSettings_SystemSettingsMissing" xml:space="preserve"><value>Nie znaleziono narzędzia do ustawień kamery.
@@ -165,7 +163,7 @@ Wyloguj się i zaloguj ponownie (lub uruchom ponownie komputer), aby system i KD
   <data name="Camera_FallbackName" xml:space="preserve"><value>Kamera {0}</value></data>
   <data name="Camera_DebugModeOpen" xml:space="preserve"><value>otwarta</value></data>
   <data name="Camera_DebugModeCold" xml:space="preserve"><value>zimny start</value></data>
-  <data name="Camera_DebugFormat" xml:space="preserve"><value>Kamera: #{0}  |  Tryb: {1}  |  Czas: {2:F0} ms
+  <data name="Camera_DebugFormat" xml:space="preserve"><value>Kamera: #{0}  |  Tryb: {1}  |  Czas: {2:F0} ms  |  Klatki: {12}
 Rozdzielczość: {3:F0}×{4:F0}  |  FPS: {5:F1}  |  FourCC: {6}
 AutoExp: {7:F2}  |  Exp: {8:F2}  |  Gain/ISO: {9:F2}
 Brightness: {10:F1}  |  Contrast: {11:F1}</value></data>

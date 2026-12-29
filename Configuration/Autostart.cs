@@ -50,7 +50,10 @@ public static class Autostart
 
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string exe = Environment.ProcessPath ?? "AmbientBrightness";
+            string exe = (Environment.ProcessPath ?? "AmbientBrightness")
+                .Replace("\\", "\\\\")
+                .Replace("\"", "\\\"")
+                .Replace("%", "%%");
             File.WriteAllText(path,
                 "[Desktop Entry]\n" +
                 "Type=Application\n" +

@@ -20,7 +20,9 @@ public sealed class AboutWindow : Window
         string version = typeof(AboutWindow).Assembly
             .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
-            .FirstOrDefault()?.InformationalVersion?.Split('+')[0] ?? "0.1.0";
+            .FirstOrDefault()?.InformationalVersion?.Split('+')[0]
+            ?? typeof(AboutWindow).Assembly.GetName().Version?.ToString(3)
+            ?? "0.0.0";
 
         var panel = new StackPanel { Margin = new Thickness(18), Spacing = 10, Width = 340 };
         panel.Children.Add(new TextBlock

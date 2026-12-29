@@ -9,6 +9,7 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
 {
     private const string BacklightRoot = "/sys/class/backlight";
     private volatile bool _sysfsDenied;
+    private volatile bool _preferGdbus;
 
     public string Prefix => "sysfs:";
 
@@ -92,28 +93,50 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
         }
     }
 
-    private static bool TrySetViaLogind(string backlightName, int value)
+    private bool TrySetViaLogind(string backlightName, int value)
     {
         string valueStr = value.ToString(CultureInfo.InvariantCulture);
 
         // systemd-logind udostępnia SetBrightness bez roota i bez reguł udev dla aktywnej sesji graficznej
-        if (ProcessRunner.Run("busctl", new[]
-            {
-                "call",
-                "org.freedesktop.login1",
-                "/org/freedesktop/login1/session/auto",
-                "org.freedesktop.login1.Session",
-                "SetBrightness",
-                "ssu",
-                "backlight",
-                backlightName,
-                valueStr
-            }, timeoutMs: 2000) != null)
+        if (_preferGdbus)
         {
+            if (RunGdbusSetBrightness(backlightName, valueStr)) return true;
+            if (RunBusctlSetBrightness(backlightName, valueStr))
+            {
+                _preferGdbus = false;
+                return true;
+            }
+            return false;
+        }
+
+        if (RunBusctlSetBrightness(backlightName, valueStr))
+            return true;
+
+        if (RunGdbusSetBrightness(backlightName, valueStr))
+        {
+            _preferGdbus = true;
             return true;
         }
 
-        return ProcessRunner.Run("gdbus", new[]
+        return false;
+    }
+
+    private static bool RunBusctlSetBrightness(string backlightName, string valueStr) =>
+        ProcessRunner.Run("busctl", new[]
+        {
+            "call",
+            "org.freedesktop.login1",
+            "/org/freedesktop/login1/session/auto",
+            "org.freedesktop.login1.Session",
+            "SetBrightness",
+            "ssu",
+            "backlight",
+            backlightName,
+            valueStr
+        }, timeoutMs: 2000) != null;
+
+    private static bool RunGdbusSetBrightness(string backlightName, string valueStr) =>
+        ProcessRunner.Run("gdbus", new[]
         {
             "call",
             "--system",
@@ -124,7 +147,6 @@ public sealed class LinuxBacklightBackend : IBrightnessBackend
             backlightName,
             valueStr
         }, timeoutMs: 2000) != null;
-    }
 
     private static bool IsBacklightActive(string backlightDir)
     {

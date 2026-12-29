@@ -1,11 +1,12 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 
 namespace AmbientBrightness.Camera;
 
 /// <summary>
 /// Odczyt jasności otoczenia (0-255) z kamery wyłącznie w trybie odczytu (bez modyfikowania
 /// ekspozycji/gain ani innych ustawień kamery w systemie) z opcjonalnym cache uchwytu.
-/// Windows: natywny Media Foundation. Linux: natywny V4L2 (zero zależności od OpenCvSharp).
+/// Windows: natywny Media Foundation. Linux: natywny V4L2.
 /// </summary>
 public static class CameraLightSensor
 {
@@ -29,6 +30,7 @@ public static class CameraLightSensor
     public static bool IsActive => Volatile.Read(ref _activeOps) > 0 || _handleOpen || _previewActive;
     public static event Action<bool>? ActiveChanged;
     public static CameraDebugInfo? LastDebugInfo { get => Volatile.Read(ref _lastDebugInfo); private set => Volatile.Write(ref _lastDebugInfo, value); }
+    internal static void ClearDebugInfo() => LastDebugInfo = null;
 
     private static void NotifyActiveChanged()
     {
@@ -38,9 +40,9 @@ public static class CameraLightSensor
         ActiveChanged?.Invoke(current != 0);
     }
 
-    private const int ColdWarmupFrames = 4; // pierwsze klatki po otwarciu bywają czarne lub prześwietlone
-    private const int MaxColdWarmupFrames = 20;
-    private const int MaxColdWarmupMs = 2500;
+    internal const int ColdWarmupFrames = 4; // pierwsze klatki po otwarciu bywają czarne lub prześwietlone
+    internal const int MaxColdWarmupFrames = 20;
+    internal const int MaxColdWarmupMs = 2500;
     private const double SettleDeltaLuma = 2.0;
     private const int SettleStableFrames = 2;
 
@@ -93,15 +95,63 @@ public static class CameraLightSensor
     {
         if (OperatingSystem.IsWindows())
             return MeasureWindows(cameraIndex, width, height, fps, keepOpen);
+
         if (OperatingSystem.IsLinux())
-            return MeasureLinux(cameraIndex, width, height, fps, keepOpen);
+        {
+            return MeasureCore(
+                cameraIndex, width, height, fps, keepOpen,
+                getCached: () => _cachedLinuxCap,
+                setCached: c => _cachedLinuxCap = c,
+                isOpened: c => c.IsOpened,
+                open: LinuxV4l2Capture.Open,
+                tryReadLuma: (LinuxV4l2Capture c, out double v) => c.TryReadLuma(out v),
+                processFrame: (c, luma, readMs, reused, framesRead) =>
+                {
+                    int? exposure = c.ReadExposure();
+                    int? gain = c.ReadGain();
+                    if (CaptureDebug)
+                        LastDebugInfo = c.ReadDebugInfo(readMs, reused, exposure, framesRead);
+                    return c.NormalizeLuma(luma, exposure, gain);
+                });
+        }
+
         return null;
     }
 
-    private static double? MeasureWindows(int cameraIndex, int width, int height, int fps, bool keepOpen)
-    {
-        if (!OperatingSystem.IsWindows()) return null;
+    [SupportedOSPlatform("windows")]
+    private static double? MeasureWindows(int cameraIndex, int width, int height, int fps, bool keepOpen) =>
+        MeasureCore(
+            cameraIndex, width, height, fps, keepOpen,
+            getCached: () => _cachedWinCap,
+            setCached: c => _cachedWinCap = c,
+            isOpened: c => c.IsOpened,
+            open: MediaFoundationCapture.Open,
+            tryReadLuma: (MediaFoundationCapture c, out double v) => c.TryReadLuma(out v),
+            processFrame: (c, luma, readMs, reused, framesRead) =>
+            {
+                var expCtrl = c.ReadExposureControl();
+                var gain = c.ReadGain();
+                if (CaptureDebug)
+                    LastDebugInfo = c.ReadDebugInfo(readMs, reused, expCtrl, framesRead);
+                return c.NormalizeLuma(luma, expCtrl, gain);
+            });
 
+    private delegate bool TryReadCapLumaFn<in TCap>(TCap cap, out double luma);
+    internal delegate bool TryReadLumaFn(out double luma);
+
+    private static double? MeasureCore<TCap>(
+        int cameraIndex,
+        int width,
+        int height,
+        int fps,
+        bool keepOpen,
+        Func<TCap?> getCached,
+        Action<TCap?> setCached,
+        Func<TCap, bool> isOpened,
+        Func<int, int, int, int, TCap?> open,
+        TryReadCapLumaFn<TCap> tryReadLuma,
+        Func<TCap, double, double, bool, int, double> processFrame) where TCap : class, IDisposable
+    {
         Interlocked.Increment(ref _activeOps);
         NotifyActiveChanged();
         try
@@ -110,22 +160,31 @@ public static class CameraLightSensor
             {
                 try
                 {
-                    bool reused = _cachedWinCap is { IsOpened: true }
+                    if (LastDebugInfo is { } prevDebug && prevDebug.Index != cameraIndex)
+                        LastDebugInfo = null;
+
+                    var cached = getCached();
+                    bool reused = cached != null
+                                  && isOpened(cached)
                                   && _cachedIndex == cameraIndex
                                   && _cachedWidth == width
                                   && _cachedHeight == height
                                   && _cachedFps == fps;
 
-                    MediaFoundationCapture cap;
+                    TCap cap;
                     if (reused)
                     {
-                        cap = _cachedWinCap!;
+                        cap = cached!;
                     }
                     else
                     {
                         Release();
-                        var opened = MediaFoundationCapture.Open(cameraIndex, width, height, fps);
-                        if (opened is null) return null;
+                        var opened = open(cameraIndex, width, height, fps);
+                        if (opened is null)
+                        {
+                            LastDebugInfo = null;
+                            return null;
+                        }
                         cap = opened;
                     }
 
@@ -133,28 +192,29 @@ public static class CameraLightSensor
                     {
                         long t0 = Stopwatch.GetTimestamp();
                         double luma = 0;
+                        int framesRead = 1;
                         if (reused)
                         {
-                            if (!cap.TryReadLuma(out luma))
+                            if (!tryReadLuma(cap, out luma))
                             {
-                                ClearFailedWinHandle(cap, reused);
+                                LastDebugInfo = null;
+                                ClearFailedHandle(cap, reused, setCached);
                                 return null;
                             }
                         }
-                        else if (!TryReadColdStartLuma(cap.TryReadLuma, t0, out luma))
+                        else if (!TryReadColdStartLuma((out double v) => tryReadLuma(cap, out v), null, out luma, out framesRead))
                         {
-                            ClearFailedWinHandle(cap, reused);
+                            LastDebugInfo = null;
+                            ClearFailedHandle(cap, reused, setCached);
                             return null;
                         }
 
                         double readMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-                        var expCtrl = cap.ReadExposureControl();
-                        if (CaptureDebug)
-                            LastDebugInfo = cap.ReadDebugInfo(readMs, reused, expCtrl);
+                        double normalized = processFrame(cap, luma, readMs, reused, framesRead);
 
                         if (keepOpen)
                         {
-                            _cachedWinCap = cap;
+                            setCached(cap);
                             _cachedIndex = cameraIndex;
                             _cachedWidth = width;
                             _cachedHeight = height;
@@ -163,19 +223,21 @@ public static class CameraLightSensor
                         }
                         else
                         {
-                            ClearFailedWinHandle(cap, reused);
+                            ClearFailedHandle(cap, reused, setCached);
                         }
 
-                        return cap.NormalizeLuma(luma, expCtrl);
+                        return normalized;
                     }
                     catch
                     {
-                        ClearFailedWinHandle(cap, reused);
+                        LastDebugInfo = null;
+                        ClearFailedHandle(cap, reused, setCached);
                         return null;
                     }
                 }
                 catch
                 {
+                    LastDebugInfo = null;
                     Release();
                     return null;
                 }
@@ -187,120 +249,41 @@ public static class CameraLightSensor
             NotifyActiveChanged();
         }
     }
-
-    private static double? MeasureLinux(int cameraIndex, int width, int height, int fps, bool keepOpen)
-    {
-        Interlocked.Increment(ref _activeOps);
-        NotifyActiveChanged();
-        try
-        {
-            lock (CacheLock)
-            {
-                try
-                {
-                    bool reused = _cachedLinuxCap is { IsOpened: true }
-                                  && _cachedIndex == cameraIndex
-                                  && _cachedWidth == width
-                                  && _cachedHeight == height
-                                  && _cachedFps == fps;
-
-                    LinuxV4l2Capture cap;
-                    if (reused)
-                    {
-                        cap = _cachedLinuxCap!;
-                    }
-                    else
-                    {
-                        Release();
-                        var opened = LinuxV4l2Capture.Open(cameraIndex, width, height, fps);
-                        if (opened is null) return null;
-                        cap = opened;
-                    }
-
-                    try
-                    {
-                        long t0 = Stopwatch.GetTimestamp();
-                        double luma = 0;
-                        if (reused)
-                        {
-                            if (!cap.TryReadLuma(out luma))
-                            {
-                                ClearFailedLinuxHandle(cap, reused);
-                                return null;
-                            }
-                        }
-                        else if (!TryReadColdStartLuma((out double v) => cap.TryReadLuma(out v), t0, out luma))
-                        {
-                            ClearFailedLinuxHandle(cap, reused);
-                            return null;
-                        }
-
-                        double readMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
-                        int? exposure = cap.ReadExposure();
-                        if (CaptureDebug)
-                            LastDebugInfo = cap.ReadDebugInfo(readMs, reused, exposure);
-
-                        if (keepOpen)
-                        {
-                            _cachedLinuxCap = cap;
-                            _cachedIndex = cameraIndex;
-                            _cachedWidth = width;
-                            _cachedHeight = height;
-                            _cachedFps = fps;
-                            _handleOpen = true;
-                        }
-                        else
-                        {
-                            ClearFailedLinuxHandle(cap, reused);
-                        }
-
-                        return cap.NormalizeLuma(luma, exposure);
-                    }
-                    catch
-                    {
-                        ClearFailedLinuxHandle(cap, reused);
-                        return null;
-                    }
-                }
-                catch
-                {
-                    Release();
-                    return null;
-                }
-            }
-        }
-        finally
-        {
-            Interlocked.Decrement(ref _activeOps);
-            NotifyActiveChanged();
-        }
-    }
-
-    private delegate bool TryReadLumaFn(out double luma);
 
     // Na zimnym starcie auto-ekspozycja (szczególnie przy 10 FPS) potrzebuje zwykle więcej niż 4 klatki,
-    // żeby zbiec z prześwietlonego obrazu startowego. Czytamy do ustabilizowania kolejnych klatek
-    // albo do limitu klatek/czasu.
-    private static bool TryReadColdStartLuma(TryReadLumaFn readFrame, long startTimestamp, out double luma)
+    // żeby zbiec z prześwietlonego obrazu startowego. Budżet czasu na stabilizację liczymy dopiero po
+    // odrzuceniu klatek rozgrzewki, aby wolne kamery nie wychodziły przed czasem.
+    internal static bool TryReadColdStartLuma(
+        TryReadLumaFn readFrame,
+        Func<double>? settleElapsedMs,
+        out double luma,
+        out int framesRead)
     {
         luma = 0;
+        framesRead = 0;
         for (int i = 0; i < ColdWarmupFrames; i++)
         {
             if (!readFrame(out luma))
                 return false;
+            framesRead++;
         }
 
         if (!readFrame(out double prev))
             return false;
+        framesRead++;
+
+        long settleStart = settleElapsedMs == null ? Stopwatch.GetTimestamp() : 0;
+        double GetSettleElapsedMs() => settleElapsedMs?.Invoke() ?? Stopwatch.GetElapsedTime(settleStart).TotalMilliseconds;
 
         int stable = 0;
-        for (int i = ColdWarmupFrames + 1; i < MaxColdWarmupFrames; i++)
+        while (framesRead < MaxColdWarmupFrames)
         {
-            if (Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds >= MaxColdWarmupMs)
+            if (GetSettleElapsedMs() >= MaxColdWarmupMs)
                 break;
 
             if (!readFrame(out double cur))
                 return false;
+            framesRead++;
 
             if (Math.Abs(cur - prev) <= SettleDeltaLuma)
             {
@@ -322,24 +305,12 @@ public static class CameraLightSensor
         return true;
     }
 
-    private static void ClearFailedWinHandle(MediaFoundationCapture cap, bool reused)
-    {
-        if (OperatingSystem.IsWindows())
-            cap.Dispose();
-        if (reused)
-        {
-            _cachedWinCap = null;
-            _cachedIndex = -1;
-            _handleOpen = false;
-        }
-    }
-
-    private static void ClearFailedLinuxHandle(LinuxV4l2Capture cap, bool reused)
+    private static void ClearFailedHandle<TCap>(TCap cap, bool reused, Action<TCap?> setCached) where TCap : class, IDisposable
     {
         cap.Dispose();
         if (reused)
         {
-            _cachedLinuxCap = null;
+            setCached(null);
             _cachedIndex = -1;
             _handleOpen = false;
         }

@@ -7,7 +7,7 @@ namespace AmbientBrightness.Camera;
 
 /// <summary>
 /// Natywny backend przechwytywania wideo V4L2 dla Linuxa (x86_64) oparty wyłącznie o libc (open/ioctl/mmap/poll/close),
-/// bez zależności od OpenCvSharpExtern czy zewnętrznych narzędzi CLI.
+/// bez zewnętrznych narzędzi CLI.
 /// </summary>
 internal sealed class LinuxV4l2Capture : IDisposable
 {
@@ -71,6 +71,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private readonly List<(nint Ptr, nuint Length)> _buffers = new();
     private byte[] _bgraBuf = Array.Empty<byte>();
     private double _expRef = 156.0;
+    private double _gainRef = double.NaN;
 
     public int CameraIndex { get; private set; }
     public int Width { get; private set; }
@@ -139,6 +140,8 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
             if (QueryControlSpec(cap._fd, V4L2_CID_EXPOSURE_ABSOLUTE) is { } es && es.Max > es.Min && es.Default > 0)
                 cap._expRef = es.Default;
+            if (QueryControlSpec(cap._fd, V4L2_CID_GAIN) is { } gs && gs.Max > gs.Min && gs.Default > 0)
+                cap._gainRef = gs.Default;
 
             return cap;
         }
@@ -152,13 +155,26 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private bool ConfigureFormat(int requestedWidth, int requestedHeight)
     {
         var supported = EnumPixelFormats(_fd);
+        bool hasExplicitSize = requestedWidth > 0 && requestedHeight > 0;
 
-        // Jeśli podano rozdzielczość, preferujemy YUYV/MJPEG/NV12/GREY.
+        // Najpierw próbujemy uzyskać dokładnie żądaną rozdzielczość; jeśli sterownik jej nie przyjmuje,
+        // ponawiamy próbę z akceptacją najbliższego wynegocjowanego rozmiaru.
+        if (hasExplicitSize)
+        {
+            foreach (uint pixFmt in PreferredPixelFormats)
+            {
+                if (supported.Count > 0 && !supported.Contains(pixFmt))
+                    continue;
+                if (TrySetFormat(requestedWidth, requestedHeight, pixFmt, requireExactSize: true))
+                    return true;
+            }
+        }
+
         foreach (uint pixFmt in PreferredPixelFormats)
         {
             if (supported.Count > 0 && !supported.Contains(pixFmt))
                 continue;
-            if (TrySetFormat(requestedWidth, requestedHeight, pixFmt))
+            if (TrySetFormat(requestedWidth, requestedHeight, pixFmt, requireExactSize: false))
                 return true;
         }
 
@@ -175,7 +191,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
         return Width > 0 && Height > 0;
     }
 
-    private bool TrySetFormat(int requestedWidth, int requestedHeight, uint pixFmt)
+    private bool TrySetFormat(int requestedWidth, int requestedHeight, uint pixFmt, bool requireExactSize)
     {
         Span<byte> fmt = stackalloc byte[208];
         BinaryPrimitives.WriteUInt32LittleEndian(fmt.Slice(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
@@ -191,8 +207,13 @@ internal sealed class LinuxV4l2Capture : IDisposable
         if (actualFmt != pixFmt)
             return false;
 
-        Width = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(8, 4));
-        Height = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(12, 4));
+        int actualW = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(8, 4));
+        int actualH = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(12, 4));
+        if (requireExactSize && (actualW != requestedWidth || actualH != requestedHeight))
+            return false;
+
+        Width = actualW;
+        Height = actualH;
         PixelFormat = actualFmt;
         BytesPerLine = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(24, 4));
         return Width > 0 && Height > 0;
@@ -267,14 +288,19 @@ internal sealed class LinuxV4l2Capture : IDisposable
     public int? ReadExposure() =>
         _fd >= 0 ? TryGetControl(_fd, V4L2_CID_EXPOSURE_ABSOLUTE) : null;
 
+    public int? ReadGain() =>
+        _fd >= 0 ? TryGetControl(_fd, V4L2_CID_GAIN) : null;
+
     /// <summary>
-    /// Normalizuje surową luminancję klatki (0-255) na podstawie bieżącej ekspozycji (wyłącznie odczyt,
+    /// Normalizuje surową luminancję klatki (0-255) na podstawie bieżącej ekspozycji i wzmocnienia (wyłącznie odczyt,
     /// bez modyfikowania rejestrów sprzętowych kamery).
     /// </summary>
-    public double NormalizeLuma(double rawLuma, int? exposure) =>
-        exposure is { } exp
-            ? CameraPlatform.NormalizeLuma(rawLuma, exp, double.NaN, exposureRef: _expRef)
-            : rawLuma;
+    public double NormalizeLuma(double rawLuma, int? exposure, int? gain)
+    {
+        double expVal = exposure ?? double.NaN;
+        double gainVal = !double.IsNaN(_gainRef) && _gainRef > 0 && gain is { } g && g > 0 ? g : double.NaN;
+        return CameraPlatform.NormalizeLuma(rawLuma, expVal, gainVal, exposureRef: _expRef, gainRef: _gainRef);
+    }
 
     public unsafe bool TryReadLuma(out double luma, int timeoutMs = 1500)
     {
@@ -379,7 +405,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
         }
     }
 
-    public CameraDebugInfo ReadDebugInfo(double readMs, bool reused, int? exposure)
+    public CameraDebugInfo ReadDebugInfo(double readMs, bool reused, int? exposure, int framesRead)
     {
         double brightness = GetControl(_fd, V4L2_CID_BRIGHTNESS);
         double contrast = GetControl(_fd, V4L2_CID_CONTRAST);
@@ -399,7 +425,8 @@ internal sealed class LinuxV4l2Capture : IDisposable
             gain,
             DecodeFourCc(PixelFormat),
             readMs,
-            reused);
+            reused,
+            framesRead);
     }
 
     private bool DequeueFrame(int timeoutMs, out int bufIndex, out int bytesUsed)
@@ -435,6 +462,12 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
         int maxLen = (int)_buffers[bufIndex].Length;
         int used = (int)BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(8, 4));
+        if (PixelFormat == V4L2_PIX_FMT_MJPEG && (used <= 0 || used > maxLen))
+        {
+            RequeueBuffer(bufIndex);
+            bufIndex = -1;
+            return false;
+        }
         bytesUsed = used > 0 && used <= maxLen ? used : maxLen;
         if (bytesUsed <= 0)
         {
@@ -508,24 +541,8 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private bool TryComputeMjpegLuma(nint ptr, int length, out double luma)
     {
         luma = 0;
-        if (!TryDecodeMjpegPtr(ptr, length, out int w, out int h)) return false;
-        int step = Math.Max(1, Math.Min(w, h) / 160);
-        long sumB = 0, sumG = 0, sumR = 0, count = 0;
-        for (int y = 0; y < h; y += step)
-        {
-            int rowOffset = y * w * 4;
-            for (int x = 0; x < w; x += step)
-            {
-                int o = rowOffset + x * 4;
-                sumB += _bgraBuf[o];
-                sumG += _bgraBuf[o + 1];
-                sumR += _bgraBuf[o + 2];
-                count++;
-            }
-        }
-        if (count == 0) return false;
-        luma = (0.114 * sumB + 0.587 * sumG + 0.299 * sumR) / count;
-        return true;
+        return TryDecodeMjpegPtr(ptr, length, out int w, out int h)
+               && CameraPlatform.TryComputeBgraLuma(_bgraBuf.AsSpan(0, w * h * 4), w, h, out luma);
     }
 
     private unsafe bool TryConvertToBgra(ReadOnlySpan<byte> data, byte* dstBase, int dstStride)
@@ -547,9 +564,9 @@ internal sealed class LinuxV4l2Capture : IDisposable
                         int u = data[o + 1] - 128;
                         int y1 = data[o + 2];
                         int v = data[o + 3] - 128;
-                        dst[x] = PackYuvBgra(y0, u, v);
+                        dst[x] = CameraPlatform.PackYuvBgra(y0, u, v);
                         if (x + 1 < Width)
-                            dst[x + 1] = PackYuvBgra(y1, u, v);
+                            dst[x + 1] = CameraPlatform.PackYuvBgra(y1, u, v);
                     }
                 }
                 return true;
@@ -567,7 +584,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
                     for (int x = 0; x < Width; x++)
                     {
                         int uvIdx = uvRow + (x & ~1);
-                        dst[x] = PackYuvBgra(data[yRow + x], data[uvIdx] - 128, data[uvIdx + 1] - 128);
+                        dst[x] = CameraPlatform.PackYuvBgra(data[yRow + x], data[uvIdx] - 128, data[uvIdx + 1] - 128);
                     }
                 }
                 return true;
@@ -591,14 +608,6 @@ internal sealed class LinuxV4l2Capture : IDisposable
             default:
                 return false;
         }
-    }
-
-    private static uint PackYuvBgra(int y, int u, int v)
-    {
-        int r = Math.Clamp(y + ((359 * v) >> 8), 0, 255);
-        int g = Math.Clamp(y - ((88 * u + 183 * v) >> 8), 0, 255);
-        int b = Math.Clamp(y + ((454 * u) >> 8), 0, 255);
-        return (uint)b | ((uint)g << 8) | ((uint)r << 16) | 0xFF000000u;
     }
 
     private unsafe bool TryDecodeMjpegPtr(nint ptr, int length, out int outW, out int outH)

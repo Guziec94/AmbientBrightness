@@ -1,6 +1,7 @@
 using AmbientBrightness.Brightness;
 using AmbientBrightness.Camera;
 using AmbientBrightness.Configuration;
+using AmbientBrightness.Platform;
 using AmbientBrightness.Resources;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -21,7 +22,8 @@ public sealed class TrayApp : IDisposable
     private readonly NativeMenuItem _aboutItem;
     private readonly NativeMenuItem _exitItem;
     private readonly AmbientLightService _lightService;
-    private enum TrayIconState { Gold, Orange, Red, Gray }
+    private readonly DisplayChangeWatcher _displayWatcher = new();
+    internal enum TrayIconState { Gold, Orange, Red, Gray }
 
     private readonly WindowIcon _icon = TrayIconFactory.Gold();
     private readonly WindowIcon _iconOrange = TrayIconFactory.Orange();
@@ -41,6 +43,8 @@ public sealed class TrayApp : IDisposable
     private readonly Dictionary<string, int> _lastAppliedByMonitor = new(StringComparer.Ordinal);
     private double? _smoothed;
     private int _lastAppliedSummary = -1;
+    internal const int BusyFailureThreshold = 2;
+    private int _consecutiveCameraFailures;
     private bool _isBusyIcon;
     private TrayIconState _iconState;
     private bool _manualApplying;
@@ -67,6 +71,11 @@ public sealed class TrayApp : IDisposable
             _autoItem.IsChecked = _s.Enabled;
             _s.Save();
             _window?.SyncAutoAdjust(_s.Enabled);
+            if (!_s.Enabled)
+            {
+                _consecutiveCameraFailures = 0;
+                SetBusyState(false);
+            }
             UpdateTrayIcon();
             _lightService?.Wake();
         };
@@ -123,6 +132,9 @@ public sealed class TrayApp : IDisposable
 
         _ = RefreshActiveProfilesAsync(reloadMonitors: true);
 
+        _displayWatcher.DisplaysChanged += OnDisplaysChanged;
+        _displayWatcher.Start();
+
         if (OperatingSystem.IsLinux())
             Dispatcher.UIThread.Post(() => _ = EnsureLinuxI2cPermissionsAsync(), DispatcherPriority.Background);
     }
@@ -152,17 +164,39 @@ public sealed class TrayApp : IDisposable
             _icon);
     }
 
+    internal static bool ShouldMarkBusy(bool hasReading, ref int consecutiveFailures, int threshold = BusyFailureThreshold)
+    {
+        if (hasReading)
+        {
+            consecutiveFailures = 0;
+            return false;
+        }
+        consecutiveFailures++;
+        return consecutiveFailures >= threshold;
+    }
+
     private void OnLightMeasured(double? raw)
     {
-        if (raw is null)
+        if (!_s.Enabled)
         {
-            SetBusyState(true);
-            SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
+            _consecutiveCameraFailures = 0;
+            SetBusyState(false);
             return;
         }
 
+        if (raw is null)
+        {
+            if (ShouldMarkBusy(hasReading: false, ref _consecutiveCameraFailures))
+            {
+                SetBusyState(true);
+                SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
+            }
+            return;
+        }
+
+        ShouldMarkBusy(hasReading: true, ref _consecutiveCameraFailures);
         SetBusyState(false);
-        if (!_s.Enabled || _applying) return;
+        if (_applying) return;
         _ = ApplyReadingAsync(raw.Value, force: false);
     }
 
@@ -176,11 +210,13 @@ public sealed class TrayApp : IDisposable
             double? raw = await _lightService.MeasureNowAsync();
             if (raw is null)
             {
+                _consecutiveCameraFailures = BusyFailureThreshold;
                 SetBusyState(true);
                 SetTip(_lastAppliedSummary >= 0 ? Strings.Tray_CameraBusyTip(_lastAppliedSummary) : Strings.Tray_CameraUnavailable);
                 return;
             }
 
+            _consecutiveCameraFailures = 0;
             SetBusyState(false);
             await ApplyReadingAsync(raw.Value, force: true, targetMonitorId);
         }
@@ -279,6 +315,11 @@ public sealed class TrayApp : IDisposable
             var win = new SettingsWindow(_s, _lightService, reloadWindow =>
             {
                 _autoItem.IsChecked = _s.Enabled;
+                if (!_s.Enabled)
+                {
+                    _consecutiveCameraFailures = 0;
+                    SetBusyState(false);
+                }
                 UpdateTrayIcon();
                 RefreshMenuStrings();
                 var prevProfiles = _activeProfiles;
@@ -296,6 +337,8 @@ public sealed class TrayApp : IDisposable
                 {
                     _lastCameraIndex = _s.CameraIndex;
                     _lastCameraName = _s.CameraName;
+                    _consecutiveCameraFailures = 0;
+                    CameraLightSensor.ClearDebugInfo();
                 }
                 _lastEnabled = _s.Enabled;
                 _lastInterval = _s.IntervalSeconds;
@@ -393,6 +436,18 @@ public sealed class TrayApp : IDisposable
         }
     }
 
+    private void OnDisplaysChanged()
+    {
+        if (_disposed || BrightnessController.BenchmarkActive) return;
+        Dispatcher.UIThread.Post(async () =>
+        {
+            if (_disposed || BrightnessController.BenchmarkActive) return;
+            if (_window is { IsVisible: true } win && win.TryRefreshMonitors())
+                return;
+            await RefreshActiveProfilesAsync(reloadMonitors: true);
+        });
+    }
+
     private async Task RefreshActiveProfilesAsync(bool reloadMonitors)
     {
         if (reloadMonitors || !_monitorsInitialized)
@@ -476,11 +531,14 @@ public sealed class TrayApp : IDisposable
         UpdateTrayIcon();
     }
 
+    internal static TrayIconState SelectIconState(bool enabled, bool manualApplying, bool busy) =>
+        manualApplying
+            ? TrayIconState.Orange
+            : (!enabled ? TrayIconState.Gray : (busy ? TrayIconState.Red : TrayIconState.Gold));
+
     private void UpdateTrayIcon()
     {
-        TrayIconState next = _manualApplying
-            ? TrayIconState.Orange
-            : (!_s.Enabled ? TrayIconState.Gray : (_isBusyIcon ? TrayIconState.Red : TrayIconState.Gold));
+        TrayIconState next = SelectIconState(_s.Enabled, _manualApplying, _isBusyIcon);
         if (_iconState == next) return;
         _iconState = next;
         _tray.Icon = next switch
@@ -525,6 +583,8 @@ public sealed class TrayApp : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _displayWatcher.DisplaysChanged -= OnDisplaysChanged;
+        _displayWatcher.Dispose();
         _lightService.Measured -= OnLightMeasured;
         _lightService.Dispose();
         _tray.IsVisible = false;

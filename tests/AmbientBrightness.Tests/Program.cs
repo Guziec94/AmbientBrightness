@@ -1,6 +1,7 @@
 using AmbientBrightness.Brightness;
 using AmbientBrightness.Camera;
 using AmbientBrightness.Configuration;
+using AmbientBrightness.Platform;
 using AmbientBrightness.Resources;
 using AmbientBrightness.UI;
 
@@ -291,6 +292,8 @@ void Check(bool condition, string name)
         "NormalizeLuma handles Windows log2 exposure darker than reference");
     Check(Near(CameraPlatform.NormalizeLuma(120, -8, 0, exposureIsLog2: true), 255),
         "NormalizeLuma handles Windows log2 exposure brighter than reference");
+    Check(Near(CameraPlatform.NormalizeLuma(120, -1, 0, exposureRef: 0, exposureIsLog2: true), 240),
+        "NormalizeLuma honors legitimate exposureRef=0 on Windows log2 scale");
     Check(Near(CameraPlatform.NormalizeLuma(85, -1, -1), 85),
         "NormalizeLuma falls back to raw luma when exposure/gain unavailable");
 }
@@ -307,6 +310,187 @@ void Check(bool condition, string name)
         "ShortenMonitorName keeps exact 12-char name without ellipsis");
     Check(TrayApp.ShortenMonitorName("   ") == "",
         "ShortenMonitorName returns empty string for whitespace");
+}
+
+// ---------- AppSettings.ResetToDefaults ----------
+{
+    var defaults = new AppSettings();
+    var modified = new AppSettings
+    {
+        Enabled = false,
+        IntervalSeconds = 120,
+        CameraIndex = 3,
+        CameraName = "Custom Cam",
+        CameraWidth = 1280,
+        CameraHeight = 720,
+        CameraFps = 60,
+        SelectedMonitor = "kde:custom",
+        Theme = "dark",
+        Language = "en",
+        Smoothing = 0.25,
+        Hysteresis = 9,
+        Curve = new List<CurvePoint> { new(0, 10), new(255, 90) },
+        MonitorProfiles = new Dictionary<string, MonitorProfile>(StringComparer.Ordinal)
+        {
+            ["kde:custom"] = new MonitorProfile { Enabled = false }
+        }
+    };
+    modified.ResetToDefaults();
+    Check(modified.Enabled == defaults.Enabled &&
+          Math.Abs(modified.IntervalSeconds - defaults.IntervalSeconds) < 0.001 &&
+          modified.CameraIndex == defaults.CameraIndex &&
+          modified.CameraName == defaults.CameraName &&
+          modified.CameraWidth == defaults.CameraWidth &&
+          modified.CameraHeight == defaults.CameraHeight &&
+          modified.CameraFps == defaults.CameraFps &&
+          modified.SelectedMonitor == defaults.SelectedMonitor &&
+          modified.Theme == defaults.Theme &&
+          modified.Language == defaults.Language &&
+          Math.Abs(modified.Smoothing - defaults.Smoothing) < 0.001 &&
+          modified.Hysteresis == defaults.Hysteresis &&
+          modified.Curve.SequenceEqual(defaults.Curve) &&
+          modified.MonitorProfiles.Count == 0,
+        "ResetToDefaults restores every setting to match new AppSettings()");
+}
+
+// ---------- CameraLightSensor.TryReadColdStartLuma ----------
+{
+    double[] settlingFrames = { 220, 210, 190, 160, 130, 118, 112, 111, 110.5 };
+    int idx = 0;
+    bool settledOk = CameraLightSensor.TryReadColdStartLuma(
+        (out double v) => { v = settlingFrames[Math.Min(idx++, settlingFrames.Length - 1)]; return true; },
+        () => 0,
+        out double settledLuma,
+        out int settledCount);
+    Check(settledOk && Math.Abs(settledLuma - 110.5) < 0.001 && settledCount == 9,
+        "TryReadColdStartLuma stops once two consecutive deltas settle");
+
+    int timeoutIdx = 0;
+    bool timeoutOk = CameraLightSensor.TryReadColdStartLuma(
+        (out double v) => { v = 100 + (timeoutIdx++ * 20); return true; },
+        () => CameraLightSensor.MaxColdWarmupMs,
+        out double timeoutLuma,
+        out int timeoutCount);
+    Check(timeoutOk && timeoutCount == CameraLightSensor.ColdWarmupFrames + 1 && Math.Abs(timeoutLuma - 180) < 0.001,
+        "TryReadColdStartLuma stops settling once settle elapsed budget reaches MaxColdWarmupMs");
+
+    int capIdx = 0;
+    bool capOk = CameraLightSensor.TryReadColdStartLuma(
+        (out double v) => { v = (capIdx++ % 2 == 0) ? 50 : 200; return true; },
+        () => 0,
+        out _,
+        out int capCount);
+    Check(capOk && capCount == CameraLightSensor.MaxColdWarmupFrames,
+        "TryReadColdStartLuma caps total frames at MaxColdWarmupFrames");
+
+    int failIdx = 0;
+    bool failOk = CameraLightSensor.TryReadColdStartLuma(
+        (out double v) => { v = 100; return ++failIdx < 3; },
+        () => 0,
+        out _,
+        out _);
+    Check(!failOk, "TryReadColdStartLuma returns false when a frame read fails");
+}
+
+// ---------- CameraPlatform.ResolveCameraIndex ----------
+{
+    var dupCams = new List<CameraDevice>
+    {
+        new(0, "USB Camera"),
+        new(2, "USB Camera"),
+        new(4, "Other Cam"),
+    };
+    Check(CameraPlatform.ResolveCameraIndex(dupCams, "USB Camera", 2) == 2,
+        "ResolveCameraIndex keeps fallback index when multiple cameras share the same name");
+    Check(CameraPlatform.ResolveCameraIndex(dupCams, "USB Camera", 9) == 0,
+        "ResolveCameraIndex selects first matching camera when fallback index does not match");
+    Check(CameraPlatform.ResolveCameraIndex(dupCams, "Other Cam", 0) == 4,
+        "ResolveCameraIndex matches unique camera by name regardless of old index");
+}
+
+// ---------- TrayApp.SelectIconState ----------
+{
+    Check(TrayApp.SelectIconState(enabled: true, manualApplying: false, busy: false) == TrayApp.TrayIconState.Gold,
+        "SelectIconState returns Gold when enabled and healthy");
+    Check(TrayApp.SelectIconState(enabled: true, manualApplying: false, busy: true) == TrayApp.TrayIconState.Red,
+        "SelectIconState returns Red when enabled and camera is busy");
+    Check(TrayApp.SelectIconState(enabled: false, manualApplying: false, busy: true) == TrayApp.TrayIconState.Gray,
+        "SelectIconState returns Gray when disabled even if camera is busy");
+    Check(TrayApp.SelectIconState(enabled: false, manualApplying: true, busy: true) == TrayApp.TrayIconState.Orange,
+        "SelectIconState returns Orange during manual adjustment");
+}
+
+// ---------- UiHelpers interval helpers ----------
+{
+    Check(UiHelpers.FindNearestIntervalIndex(0) == 0,
+        "FindNearestIntervalIndex maps 0s to index 0");
+    Check(UiHelpers.FindNearestIntervalIndex(14) == UiHelpers.FindNearestIntervalIndex(15),
+        "FindNearestIntervalIndex snaps 14s to 15s step");
+    Check(UiHelpers.FindNearestIntervalIndex(999) == UiHelpers.FindNearestIntervalIndex(300),
+        "FindNearestIntervalIndex clamps large values to last step");
+    Check(UiHelpers.FormatInterval(1.5) == "1.5 s" || UiHelpers.FormatInterval(1.5) == "1,5 s",
+        "FormatInterval formats sub-minute decimal seconds");
+    Check(UiHelpers.FormatInterval(60) == "1 min",
+        "FormatInterval formats exact minutes");
+    Check(UiHelpers.FormatInterval(90) == "1 min 30 s",
+        "FormatInterval formats minutes and remaining seconds");
+}
+
+// ---------- Windows DDC/WMI interface matching ----------
+{
+    Check(BrightnessController.DoesWindowsInterfaceMatchWmi(
+            @"\\?\DISPLAY#LEN40A9#4&12345&0&UID8388688#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+            @"DISPLAY\LEN40A9\4&12345&0&UID8388688_0"),
+        "DoesWindowsInterfaceMatchWmi matches EDD interface path with WMI InstanceName");
+    Check(BrightnessController.DoesWindowsInterfaceMatchWmi(
+            @"MONITOR\LEN40A9\{4d36e96e-e325-11ce-bfc1-08002be10318}\0001",
+            @"DISPLAY\LEN40A9\4&12345&0&UID8388688_0"),
+        "DoesWindowsInterfaceMatchWmi matches legacy MONITOR DeviceID by PnP model ID");
+    Check(!BrightnessController.DoesWindowsInterfaceMatchWmi(
+            @"\\?\DISPLAY#DEL419A#5&98765&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+            @"DISPLAY\LEN40A9\4&12345&0&UID8388688_0"),
+        "DoesWindowsInterfaceMatchWmi does not match external monitor with internal WMI");
+}
+
+// ---------- TrayApp.ShouldMarkBusy ----------
+{
+    int failures = 0;
+    Check(!TrayApp.ShouldMarkBusy(hasReading: false, ref failures),
+        "ShouldMarkBusy ignores first transient camera failure");
+    Check(TrayApp.ShouldMarkBusy(hasReading: false, ref failures),
+        "ShouldMarkBusy marks busy on second consecutive failure");
+    Check(!TrayApp.ShouldMarkBusy(hasReading: true, ref failures) && failures == 0,
+        "ShouldMarkBusy resets failure count on successful reading");
+    Check(!TrayApp.ShouldMarkBusy(hasReading: false, ref failures),
+        "ShouldMarkBusy requires two failures again after recovery");
+}
+
+// ---------- BrightnessMapper presets ----------
+{
+    var soft = BrightnessMapper.SoftPreset();
+    var balanced = BrightnessMapper.BalancedPreset();
+    var bright = BrightnessMapper.BrightPreset();
+    Check(soft.Count >= 2 && balanced.Count >= 2 && bright.Count >= 2,
+        "BrightnessMapper presets contain at least 2 points");
+    Check(BrightnessMapper.EvaluateCurve(soft, 128) < BrightnessMapper.EvaluateCurve(balanced, 128) &&
+          BrightnessMapper.EvaluateCurve(balanced, 128) < BrightnessMapper.EvaluateCurve(bright, 128),
+        "BrightnessMapper presets are strictly ordered Soft < Balanced < Bright at midpoint");
+}
+
+// ---------- DisplayChangeWatcher line matchers ----------
+{
+    Check(DisplayChangeWatcher.IsUdevDrmEvent("UDEV  [1234.567] change   /devices/pci0000:00/drm/card1 (drm)"),
+        "IsUdevDrmEvent matches udev DRM event lines");
+    Check(!DisplayChangeWatcher.IsUdevDrmEvent("monitor will print the received events for:"),
+        "IsUdevDrmEvent ignores banner lines");
+    Check(DisplayChangeWatcher.IsPrepareForSleepResume("/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (false,)"),
+        "IsPrepareForSleepResume detects wake from sleep");
+    Check(!DisplayChangeWatcher.IsPrepareForSleepResume("/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (true,)"),
+        "IsPrepareForSleepResume ignores entering sleep");
+    Check(DisplayChangeWatcher.IsKdeDisplaysChanged("/org/kde/ScreenBrightness: org.freedesktop.DBus.Properties.PropertiesChanged ('org.kde.ScreenBrightness', {'DisplaysDBusNames': <['display2']>}, @as [])"),
+        "IsKdeDisplaysChanged detects DisplaysDBusNames changes");
+    Check(!DisplayChangeWatcher.IsKdeDisplaysChanged("/org/kde/ScreenBrightness/display2: org.freedesktop.DBus.Properties.PropertiesChanged ('org.kde.ScreenBrightness.Display', {'Brightness': <2100>}, @as [])"),
+        "IsKdeDisplaysChanged ignores brightness value updates");
 }
 
 Console.WriteLine($"\nALL {passed} CHECKS PASSED.");

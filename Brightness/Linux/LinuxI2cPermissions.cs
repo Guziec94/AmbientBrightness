@@ -51,9 +51,20 @@ public static class LinuxI2cPermissions
 
         try
         {
-            var devices = Directory.GetFiles(DevRoot, "i2c-*")
-                .Where(p => I2cDeviceRegex.IsMatch(Path.GetFileName(p)))
+            // Gdy znamy magistrale DDC powiązane z podłączonymi monitorami zewnętrznymi w DRM,
+            // sprawdzamy przede wszystkim je, aby np. nieużywany SMBus (0600 root:root) nie dawał fałszywego alarmu.
+            string[] drmDdcBuses = LinuxI2cDdcReader.GetConnectedExternalDisplays()
+                .Select(d => d.BusPath)
+                .Where(p => !string.IsNullOrEmpty(p))
+                .Distinct(StringComparer.Ordinal)
+                .Cast<string>()
                 .ToArray();
+
+            string[] devices = drmDdcBuses.Length > 0
+                ? drmDdcBuses
+                : Directory.GetFiles(DevRoot, "i2c-*")
+                    .Where(p => I2cDeviceRegex.IsMatch(Path.GetFileName(p)))
+                    .ToArray();
 
             if (devices.Length == 0)
                 return true;

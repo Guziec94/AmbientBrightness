@@ -15,9 +15,9 @@ Latest release: [GitHub Releases (latest)](https://github.com/Guziec94/AmbientBr
 *(Release binaries are self-contained — no separate .NET installation required.)*
 
 ## Features
-- **Tray icon**: gold when active, orange during a manual one-shot adjustment, gray when paused or when the camera is busy; context menu with quick toggle, expandable `Set brightness now` submenu (`All monitors` or a single display), Settings, About, and Exit. With 2+ active monitors, the tooltip becomes multi-line with shortened display names.
-- **Per-monitor curves**: interactive curve editor for every detected display (default: `25→25%`, `230→75%`), separate enable checkbox, instant saving, and `Esc` to close any window.
-- **Monitor management**: async loading, rescan button (`↻`), disabled-display handling, and (on Linux) a toggle (`👁`) to inspect unsupported displays without DDC/CI.
+- **Tray icon**: gold when active, orange during a manual one-shot adjustment, red when active and the camera is busy, gray when paused; context menu with `Camera busy — details…` at the top (when busy), quick toggle, expandable `Set brightness now` submenu (`All monitors` or a single display), Settings, About, and Exit. With 2+ active monitors, the tooltip becomes multi-line with shortened display names.
+- **Per-monitor curves**: interactive curve editor for every detected display (default: `25→25%`, `230→75%`), quick presets (`Soft` / `Balanced` / `Bright`), separate enable checkbox, instant saving, and `Esc` to close any window.
+- **Monitor management**: async loading, automatic refresh on display hotplug/wake (with debounce), manual rescan button (`↻`), disabled-display handling, and a toggle (`👁`) to inspect unsupported displays without DDC/CI (Windows & Linux).
 - **Adjustment & benchmark**: interval slider (`0 s`–`5 min`), EMA smoothing, hysteresis, and an all-monitor speed benchmark (`⚡`) with a photosensitive epilepsy warning and cancellation support.
 - **Camera settings (`⚙`)**: live camera status LED (green = active, red = inactive) next to the camera label, resolution/FPS picker, optional live preview, live reading card with `Debug` details, and busy-camera handling.
 - **Personalization**: `Polski` / `English`, `System` / `Light` / `Dark` theme, `Start with system`, and `Reset settings` (with confirmation).

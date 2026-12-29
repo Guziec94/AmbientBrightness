@@ -9,7 +9,7 @@ namespace AmbientBrightness.Camera;
 
 /// <summary>
 /// Natywny backend przechwytywania wideo dla Windowsa (Media Foundation IMFSourceReader)
-/// w czystym C# z bezpośrednimi wywołaniami vtable COM — zero zależności od OpenCvSharp/FFmpeg.
+/// w czystym C# z bezpośrednimi wywołaniami vtable COM.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed unsafe class MediaFoundationCapture : IDisposable
@@ -133,6 +133,7 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
     private nint _videoProcAmp;
     private byte[] _bgraBuf = Array.Empty<byte>();
     private double _expRef = -6.0;
+    private double _gainRef = double.NaN;
     private bool _confirmedFormat;
     private int _actualWidth;
     private int _actualHeight;
@@ -310,6 +311,12 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
             {
                 cap._expRef = def;
             }
+            if (cap._videoProcAmp != 0
+                && CtrlGetRange(cap._videoProcAmp, VideoProcAmp_Gain, out int gMin, out int gMax, out int gDef, out _)
+                && gMax > gMin && gDef > 0 && gDef >= gMin && gDef <= gMax)
+            {
+                cap._gainRef = gDef;
+            }
 
             cap.ConfigureFormat(width, height, fps);
             return cap;
@@ -418,14 +425,21 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
             ? (exp, flags)
             : null;
 
+    public int? ReadGain() =>
+        _videoProcAmp != 0 && CtrlGet(_videoProcAmp, VideoProcAmp_Gain, out int g, out _)
+            ? g
+            : null;
+
     /// <summary>
-    /// Normalizuje surową luminancję klatki (0-255) na podstawie bieżącej ekspozycji kamery (wyłącznie odczyt,
+    /// Normalizuje surową luminancję klatki (0-255) na podstawie bieżącej ekspozycji i wzmocnienia kamery (wyłącznie odczyt,
     /// bez modyfikowania żadnych rejestrów sprzętowych i bez zakłócania innych aplikacji).
     /// </summary>
-    public double NormalizeLuma(double rawLuma, (int Value, int Flags)? exposureControl) =>
-        exposureControl is { } exp
-            ? CameraPlatform.NormalizeLuma(rawLuma, exp.Value, double.NaN, exposureRef: _expRef, exposureIsLog2: true)
-            : rawLuma;
+    public double NormalizeLuma(double rawLuma, (int Value, int Flags)? exposureControl, int? gain)
+    {
+        double expVal = exposureControl is { } exp ? exp.Value : double.NaN;
+        double gainVal = !double.IsNaN(_gainRef) && _gainRef > 0 && gain is { } g && g > 0 ? g : double.NaN;
+        return CameraPlatform.NormalizeLuma(rawLuma, expVal, gainVal, exposureRef: _expRef, gainRef: _gainRef, exposureIsLog2: true);
+    }
 
     public bool TryReadLuma(out double luma)
     {
@@ -543,23 +557,8 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
 
             if (Subtype == MFVideoFormat_MJPG)
             {
-                if (!TryDecodeMjpeg(dataPtr, (int)curLen, out int w, out int h)) return false;
-                long sumB = 0, sumG = 0, sumR = 0, count = 0;
-                for (int y = 0; y < h; y += step)
-                {
-                    int rowOffset = y * w * 4;
-                    for (int x = 0; x < w; x += step)
-                    {
-                        int o = rowOffset + x * 4;
-                        sumB += _bgraBuf[o];
-                        sumG += _bgraBuf[o + 1];
-                        sumR += _bgraBuf[o + 2];
-                        count++;
-                    }
-                }
-                if (count == 0) return false;
-                luma = (0.114 * sumB + 0.587 * sumG + 0.299 * sumR) / count;
-                return true;
+                return TryDecodeMjpeg(dataPtr, (int)curLen, out int w, out int h)
+                       && CameraPlatform.TryComputeBgraLuma(_bgraBuf.AsSpan(0, w * h * 4), w, h, out luma);
             }
 
             return false;
@@ -648,9 +647,9 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
                             int u = row[o + 1] - 128;
                             int y1 = row[o + 2];
                             int v = row[o + 3] - 128;
-                            dst[x] = PackYuvBgra(y0, u, v);
+                            dst[x] = CameraPlatform.PackYuvBgra(y0, u, v);
                             if (x + 1 < w)
-                                dst[x + 1] = PackYuvBgra(y1, u, v);
+                                dst[x + 1] = CameraPlatform.PackYuvBgra(y1, u, v);
                         }
                     }
                 }
@@ -686,7 +685,7 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
                         for (int x = 0; x < w; x++)
                         {
                             int uvIdx = x & ~1;
-                            dst[x] = PackYuvBgra(yRow[x], uvRow[uvIdx] - 128, uvRow[uvIdx + 1] - 128);
+                            dst[x] = CameraPlatform.PackYuvBgra(yRow[x], uvRow[uvIdx] - 128, uvRow[uvIdx + 1] - 128);
                         }
                     }
                 }
@@ -773,7 +772,7 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
             return codec.GetPixels(info, (nint)dst) == SKCodecResult.Success;
     }
 
-    public CameraDebugInfo ReadDebugInfo(double readMs, bool reused, (int Value, int Flags)? exposureControl)
+    public CameraDebugInfo ReadDebugInfo(double readMs, bool reused, (int Value, int Flags)? exposureControl, int framesRead)
     {
         double brightness = _videoProcAmp != 0 && CtrlGet(_videoProcAmp, VideoProcAmp_Brightness, out int b, out _) ? b : -1;
         double contrast = _videoProcAmp != 0 && CtrlGet(_videoProcAmp, VideoProcAmp_Contrast, out int c, out _) ? c : -1;
@@ -795,7 +794,7 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
             CameraIndex,
             _actualWidth > 0 ? _actualWidth : Width,
             _actualHeight > 0 ? _actualHeight : Height,
-            Fps, brightness, contrast, autoExp, exp, gain, fourCc, readMs, reused);
+            Fps, brightness, contrast, autoExp, exp, gain, fourCc, readMs, reused, framesRead);
     }
 
     private bool TryAcquireBuffer(out nint sample, out nint buffer, out nint dataPtr, out uint curLen)
@@ -986,14 +985,6 @@ internal sealed unsafe class MediaFoundationCapture : IDisposable
         width = 0;
         height = 0;
         return false;
-    }
-
-    private static uint PackYuvBgra(int y, int u, int v)
-    {
-        int r = Math.Clamp(y + ((359 * v) >> 8), 0, 255);
-        int g = Math.Clamp(y - ((88 * u + 183 * v) >> 8), 0, 255);
-        int b = Math.Clamp(y + ((454 * u) >> 8), 0, 255);
-        return (uint)b | ((uint)g << 8) | ((uint)r << 16) | 0xFF000000u;
     }
 
     // ---- Niskopoziomowy callback COM (IMFSourceReaderCallback) ----

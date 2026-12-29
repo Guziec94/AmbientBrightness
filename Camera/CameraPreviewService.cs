@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.Versioning;
 using AmbientBrightness.Resources;
 using Avalonia;
 using Avalonia.Media.Imaging;
@@ -14,23 +15,49 @@ public sealed class CameraPreviewService
 {
     private CancellationTokenSource? _cts;
     private Task _task = Task.CompletedTask;
+    private readonly object _spareLock = new();
     private WriteableBitmap? _spareBitmap;
+    private bool _acceptingSpare;
 
     public void ReturnBitmap(WriteableBitmap bmp)
     {
-        var previous = Interlocked.Exchange(ref _spareBitmap, bmp);
-        if (previous != null && !ReferenceEquals(previous, bmp))
-            previous.Dispose();
+        WriteableBitmap? toDispose;
+        lock (_spareLock)
+        {
+            if (!_acceptingSpare)
+            {
+                toDispose = bmp;
+            }
+            else
+            {
+                toDispose = ReferenceEquals(_spareBitmap, bmp) ? null : _spareBitmap;
+                _spareBitmap = bmp;
+            }
+        }
+        toDispose?.Dispose();
     }
 
-    private void ClearSpareBitmap()
+    private void ClearSpareBitmap(bool stopAccepting)
     {
-        Interlocked.Exchange(ref _spareBitmap, null)?.Dispose();
+        WriteableBitmap? toDispose;
+        lock (_spareLock)
+        {
+            if (stopAccepting)
+                _acceptingSpare = false;
+            toDispose = _spareBitmap;
+            _spareBitmap = null;
+        }
+        toDispose?.Dispose();
     }
 
     private WriteableBitmap AcquireBitmap(int width, int height)
     {
-        var spare = Interlocked.Exchange(ref _spareBitmap, null);
+        WriteableBitmap? spare;
+        lock (_spareLock)
+        {
+            spare = _spareBitmap;
+            _spareBitmap = null;
+        }
         if (spare != null && spare.PixelSize.Width == width && spare.PixelSize.Height == height)
             return spare;
 
@@ -52,11 +79,20 @@ public sealed class CameraPreviewService
     {
         await StopAsync();
 
+        lock (_spareLock)
+            _acceptingSpare = true;
+
         var cts = new CancellationTokenSource();
         _cts = cts;
         _task = OperatingSystem.IsLinux()
-            ? Task.Run(() => RunLoopLinux(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus))
-            : Task.Run(() => RunLoopWindows(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus));
+            ? Task.Run(() => RunLoop(
+                () => LinuxV4l2Capture.Open(cameraIndex, width, height, fps),
+                (LinuxV4l2Capture cap, out WriteableBitmap? bmp, out int w, out int h) => cap.TryReadBgra(AcquireBitmap, out bmp, out w, out h, timeoutMs: 500),
+                maxFailStreak: int.MaxValue,
+                cts.Token, onFrame, onStatus))
+            : OperatingSystem.IsWindows()
+                ? StartWindowsLoop(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus)
+                : Task.CompletedTask;
     }
 
     public bool IsRunning => _cts != null;
@@ -68,21 +104,35 @@ public sealed class CameraPreviewService
         try { await _task; } catch { }
         _cts.Dispose();
         _cts = null;
-        ClearSpareBitmap();
+        ClearSpareBitmap(stopAccepting: true);
     }
 
-    private void RunLoopWindows(
+    private delegate bool TryReadFrameFn<in TCap>(TCap cap, out WriteableBitmap? bitmap, out int width, out int height);
+
+    [SupportedOSPlatform("windows")]
+    private Task StartWindowsLoop(
         int cameraIndex,
         int width,
         int height,
         int fps,
         CancellationToken ct,
         Action<WriteableBitmap, int, int, double> onFrame,
-        Action<string> onStatus)
-    {
-        if (!OperatingSystem.IsWindows()) return;
+        Action<string> onStatus) =>
+        Task.Run(() => RunLoop(
+            () => MediaFoundationCapture.Open(cameraIndex, width, height, fps),
+            (MediaFoundationCapture cap, out WriteableBitmap? bmp, out int w, out int h) => cap.TryReadBgra(AcquireBitmap, out bmp, out w, out h),
+            maxFailStreak: 10,
+            ct, onFrame, onStatus));
 
-        MediaFoundationCapture? cap = null;
+    private static void RunLoop<TCap>(
+        Func<TCap?> open,
+        TryReadFrameFn<TCap> tryReadFrame,
+        int maxFailStreak,
+        CancellationToken ct,
+        Action<WriteableBitmap, int, int, double> onFrame,
+        Action<string> onStatus) where TCap : class, IDisposable
+    {
+        TCap? cap = null;
         try
         {
             for (int attempt = 0; attempt < 3 && !ct.IsCancellationRequested; attempt++)
@@ -92,7 +142,7 @@ public sealed class CameraPreviewService
                 lock (CameraLightSensor.CacheLock)
                 {
                     CameraLightSensor.Release();
-                    cap = MediaFoundationCapture.Open(cameraIndex, width, height, fps);
+                    cap = open();
                     if (cap is not null) break;
                 }
             }
@@ -110,82 +160,18 @@ public sealed class CameraPreviewService
 
             while (!ct.IsCancellationRequested)
             {
-                if (!cap.TryReadBgra(AcquireBitmap, out WriteableBitmap? bmp, out int w, out int h) || bmp is null)
+                if (!tryReadFrame(cap, out WriteableBitmap? bmp, out int w, out int h) || bmp is null)
                 {
-                    if (++failStreak >= 10)
+                    if (++failStreak >= maxFailStreak)
                     {
                         onStatus(Strings.CameraSettings_PreviewUnavailable);
                         return;
                     }
-                    ct.WaitHandle.WaitOne(25);
+                    if (maxFailStreak != int.MaxValue)
+                        ct.WaitHandle.WaitOne(25);
                     continue;
                 }
                 failStreak = 0;
-
-                frames++;
-                double elapsed = Stopwatch.GetElapsedTime(fpsStart).TotalSeconds;
-                if (elapsed >= 0.5)
-                {
-                    actualFps = frames / elapsed;
-                    frames = 0;
-                    fpsStart = Stopwatch.GetTimestamp();
-                }
-
-                onFrame(bmp, w, h, actualFps);
-            }
-        }
-        catch
-        {
-            onStatus(Strings.CameraSettings_PreviewError);
-        }
-        finally
-        {
-            if (cap != null)
-            {
-                lock (CameraLightSensor.CacheLock)
-                    cap.Dispose();
-            }
-        }
-    }
-
-    private void RunLoopLinux(
-        int cameraIndex,
-        int width,
-        int height,
-        int fps,
-        CancellationToken ct,
-        Action<WriteableBitmap, int, int, double> onFrame,
-        Action<string> onStatus)
-    {
-        LinuxV4l2Capture? cap = null;
-        try
-        {
-            for (int attempt = 0; attempt < 3 && !ct.IsCancellationRequested; attempt++)
-            {
-                if (attempt > 0) ct.WaitHandle.WaitOne(250);
-                if (ct.IsCancellationRequested) return;
-                lock (CameraLightSensor.CacheLock)
-                {
-                    CameraLightSensor.Release();
-                    cap = LinuxV4l2Capture.Open(cameraIndex, width, height, fps);
-                    if (cap is not null) break;
-                }
-            }
-
-            if (cap is null || ct.IsCancellationRequested)
-            {
-                if (!ct.IsCancellationRequested) onStatus(Strings.CameraSettings_PreviewUnavailable);
-                return;
-            }
-
-            long fpsStart = Stopwatch.GetTimestamp();
-            int frames = 0;
-            double actualFps = 0;
-
-            while (!ct.IsCancellationRequested)
-            {
-                if (!cap.TryReadBgra(AcquireBitmap, out WriteableBitmap? bmp, out int w, out int h, timeoutMs: 500) || bmp is null)
-                    continue;
 
                 frames++;
                 double elapsed = Stopwatch.GetElapsedTime(fpsStart).TotalSeconds;

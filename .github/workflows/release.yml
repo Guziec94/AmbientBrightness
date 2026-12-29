@@ -45,7 +45,6 @@ jobs:
           fi
 
       - name: Run tests
-        if: matrix.rid == 'linux-x64'
         run: dotnet run -c Release --project tests/AmbientBrightness.Tests/AmbientBrightness.Tests.csproj
 
       - name: Publish single-file

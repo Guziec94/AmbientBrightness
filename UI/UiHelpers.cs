@@ -39,4 +39,36 @@ internal static class UiHelpers
         Grid.SetColumn(input, 1);
         grid.Children.Add(input);
     }
+
+    internal static readonly double[] IntervalSteps =
+    {
+        0, 1, 1.5, 2, 3, 4, 5, 6, 8, 10,
+        15, 20, 30, 45, 60,
+        90, 120, 150, 180, 240, 300,
+    };
+
+    internal static int FindNearestIntervalIndex(double seconds)
+    {
+        int best = 0;
+        double bestDiff = Math.Abs(IntervalSteps[0] - seconds);
+        for (int i = 1; i < IntervalSteps.Length; i++)
+        {
+            double diff = Math.Abs(IntervalSteps[i] - seconds);
+            if (diff < bestDiff)
+            {
+                bestDiff = diff;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    internal static string FormatInterval(double seconds)
+    {
+        if (seconds < 60.0)
+            return $"{seconds:0.#} s";
+        int mins = (int)(seconds / 60);
+        int rem = (int)Math.Round(seconds - mins * 60);
+        return rem == 0 ? $"{mins} min" : $"{mins} min {rem} s";
+    }
 }
