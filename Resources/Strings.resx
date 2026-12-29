@@ -125,6 +125,10 @@ Zresetowane zostaną też krzywe wszystkich monitorów, wybór kamery, język, m
   <data name="CameraSettings_Fps" xml:space="preserve"><value>FPS</value></data>
   <data name="CameraSettings_Exposure" xml:space="preserve"><value>Ekspozycja</value></data>
   <data name="CameraSettings_LivePreview" xml:space="preserve"><value>Podgląd na żywo</value></data>
+  <data name="CameraSettings_SystemSettingsTooltip" xml:space="preserve"><value>Otwórz systemowe ustawienia kamery</value></data>
+  <data name="CameraSettings_SystemSettingsMissing" xml:space="preserve"><value>Nie znaleziono narzędzia do ustawień kamery.
+
+Na Linuxie zainstaluj pakiet qv4l2 lub guvcview.</value></data>
   <data name="CameraSettings_Scanning" xml:space="preserve"><value>Skanuję rozdzielczości…</value></data>
   <data name="CameraSettings_DetectedCount" xml:space="preserve"><value>Wykryto rozdzielczości: {0}</value></data>
   <data name="CameraSettings_NoModes" xml:space="preserve"><value>Nie wykryto trybów (kamera zajęta?).</value></data>

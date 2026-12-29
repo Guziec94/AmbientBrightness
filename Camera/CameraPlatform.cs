@@ -1,20 +1,15 @@
-using OpenCvSharp;
+using System.Diagnostics;
 
 namespace AmbientBrightness.Camera;
 
 /// <summary>
-/// Fasada platformowa dla enumeracji kamer i konfiguracji backendu VideoCapture (DirectShow na Windows, V4L2 na Linuxie).
+/// Fasada platformowa dla enumeracji kamer i konfiguracji backendu przechwytywania (Media Foundation na Windows, V4L2 na Linuxie).
 /// </summary>
 public static class CameraPlatform
 {
-    public static VideoCaptureAPIs CaptureApi =>
-        OperatingSystem.IsWindows() ? VideoCaptureAPIs.DSHOW
-        : OperatingSystem.IsLinux() ? VideoCaptureAPIs.V4L2
-        : VideoCaptureAPIs.ANY;
-
     public static List<CameraDevice> ListCameras()
     {
-        if (OperatingSystem.IsWindows()) return DirectShowInterop.ListCameras();
+        if (OperatingSystem.IsWindows()) return MediaFoundationCapture.ListCameras();
         if (OperatingSystem.IsLinux()) return LinuxV4l2Interop.ListCameras();
         return new List<CameraDevice>();
     }
@@ -29,7 +24,7 @@ public static class CameraPlatform
 
     public static Dictionary<(int W, int H), HashSet<int>> ListResolutions(int cameraIndex)
     {
-        if (OperatingSystem.IsWindows()) return DirectShowInterop.ListResolutions(cameraIndex);
+        if (OperatingSystem.IsWindows()) return MediaFoundationCapture.ListResolutions(cameraIndex);
         if (OperatingSystem.IsLinux()) return LinuxV4l2Interop.ListResolutions(cameraIndex);
         return new Dictionary<(int W, int H), HashSet<int>>();
     }
@@ -38,6 +33,54 @@ public static class CameraPlatform
     {
         if (OperatingSystem.IsLinux()) return LinuxV4l2Interop.GetExposureRange(cameraIndex);
         return new CameraExposureRange(-13, 0);
+    }
+
+    /// <summary>
+    /// Otwiera systemowe ustawienia kamery (Windows: ms-settings:camera, Linux: qv4l2 lub guvcview).
+    /// Zwraca false, jeśli nie udało się uruchomić żadnego narzędzia.
+    /// </summary>
+    public static bool TryOpenSystemSettings(int cameraIndex)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
+                && MediaFoundationCapture.GetSymbolicLink(cameraIndex) is { } symLink)
+            {
+                if (TryShellOpen($"ms-settings:camera?cameraId={Uri.EscapeDataString(symLink)}"))
+                    return true;
+            }
+            return TryShellOpen("ms-settings:camera") || TryShellOpen("ms-settings:privacy-webcam");
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            string dev = $"/dev/video{cameraIndex}";
+            return TryStartTool("qv4l2", "-d", dev) || TryStartTool("guvcview", "-d", dev);
+        }
+
+        return false;
+    }
+
+    private static bool TryShellOpen(string target)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static bool TryStartTool(string exe, string arg1, string arg2)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+            psi.ArgumentList.Add(arg1);
+            psi.ArgumentList.Add(arg2);
+            return Process.Start(psi) != null;
+        }
+        catch { return false; }
     }
 
     /// <summary>

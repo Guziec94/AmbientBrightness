@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using Avalonia.Media.Imaging;
 using SkiaSharp;
 
 namespace AmbientBrightness.Camera;
@@ -34,7 +35,6 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private const ulong VIDIOC_G_PARM = 0xc0cc5615UL;
     private const ulong VIDIOC_S_PARM = 0xc0cc5616UL;
     private const ulong VIDIOC_G_CTRL = 0xc008561bUL;
-    private const ulong VIDIOC_S_CTRL = 0xc008561cUL;
     private const ulong VIDIOC_QUERYCTRL = 0xc0445624UL;
     private const ulong VIDIOC_ENUM_FRAMESIZES = 0xc02c564aUL;
     private const ulong VIDIOC_ENUM_FRAMEINTERVALS = 0xc034564bUL;
@@ -55,7 +55,6 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private const uint V4L2_CID_GAIN = 0x00980913;
     private const uint V4L2_CID_EXPOSURE_AUTO = 0x009a0901;
     private const uint V4L2_CID_EXPOSURE_ABSOLUTE = 0x009a0902;
-    private const int V4L2_EXPOSURE_MANUAL = 1;
 
     private const int BufferCount = 4;
 
@@ -70,12 +69,8 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private int _fd = -1;
     private bool _streaming;
     private readonly List<(nint Ptr, nuint Length)> _buffers = new();
-    private byte[] _rawBuf = Array.Empty<byte>();
     private byte[] _bgraBuf = Array.Empty<byte>();
-    private bool _controlsSaved;
-    private int? _savedAutoExposure;
-    private int? _savedExposureAbsolute;
-    private int? _savedGain;
+    private double _expRef = 156.0;
 
     public int CameraIndex { get; private set; }
     public int Width { get; private set; }
@@ -142,6 +137,9 @@ internal sealed class LinuxV4l2Capture : IDisposable
                 return null;
             }
 
+            if (QueryControlSpec(cap._fd, V4L2_CID_EXPOSURE_ABSOLUTE) is { } es && es.Max > es.Min && es.Default > 0)
+                cap._expRef = es.Default;
+
             return cap;
         }
         catch
@@ -165,59 +163,59 @@ internal sealed class LinuxV4l2Capture : IDisposable
         }
 
         // Ostatecznie pobierz aktualny format urządzenia (jeśli sterownik używa np. innego YUV).
-        var gfmt = new byte[208];
-        BinaryPrimitives.WriteUInt32LittleEndian(gfmt.AsSpan(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+        Span<byte> gfmt = stackalloc byte[208];
+        BinaryPrimitives.WriteUInt32LittleEndian(gfmt.Slice(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
         if (IoctlRetry(_fd, VIDIOC_G_FMT, gfmt) != 0)
             return false;
 
-        Width = (int)BinaryPrimitives.ReadUInt32LittleEndian(gfmt.AsSpan(8, 4));
-        Height = (int)BinaryPrimitives.ReadUInt32LittleEndian(gfmt.AsSpan(12, 4));
-        PixelFormat = BinaryPrimitives.ReadUInt32LittleEndian(gfmt.AsSpan(16, 4));
-        BytesPerLine = (int)BinaryPrimitives.ReadUInt32LittleEndian(gfmt.AsSpan(24, 4));
+        Width = (int)BinaryPrimitives.ReadUInt32LittleEndian(gfmt.Slice(8, 4));
+        Height = (int)BinaryPrimitives.ReadUInt32LittleEndian(gfmt.Slice(12, 4));
+        PixelFormat = BinaryPrimitives.ReadUInt32LittleEndian(gfmt.Slice(16, 4));
+        BytesPerLine = (int)BinaryPrimitives.ReadUInt32LittleEndian(gfmt.Slice(24, 4));
         return Width > 0 && Height > 0;
     }
 
     private bool TrySetFormat(int requestedWidth, int requestedHeight, uint pixFmt)
     {
-        var fmt = new byte[208];
-        BinaryPrimitives.WriteUInt32LittleEndian(fmt.AsSpan(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
-        BinaryPrimitives.WriteUInt32LittleEndian(fmt.AsSpan(8, 4), (uint)(requestedWidth > 0 ? requestedWidth : 640));
-        BinaryPrimitives.WriteUInt32LittleEndian(fmt.AsSpan(12, 4), (uint)(requestedHeight > 0 ? requestedHeight : 480));
-        BinaryPrimitives.WriteUInt32LittleEndian(fmt.AsSpan(16, 4), pixFmt);
-        BinaryPrimitives.WriteUInt32LittleEndian(fmt.AsSpan(20, 4), V4L2_FIELD_ANY);
+        Span<byte> fmt = stackalloc byte[208];
+        BinaryPrimitives.WriteUInt32LittleEndian(fmt.Slice(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+        BinaryPrimitives.WriteUInt32LittleEndian(fmt.Slice(8, 4), (uint)(requestedWidth > 0 ? requestedWidth : 640));
+        BinaryPrimitives.WriteUInt32LittleEndian(fmt.Slice(12, 4), (uint)(requestedHeight > 0 ? requestedHeight : 480));
+        BinaryPrimitives.WriteUInt32LittleEndian(fmt.Slice(16, 4), pixFmt);
+        BinaryPrimitives.WriteUInt32LittleEndian(fmt.Slice(20, 4), V4L2_FIELD_ANY);
 
         if (IoctlRetry(_fd, VIDIOC_S_FMT, fmt) != 0)
             return false;
 
-        uint actualFmt = BinaryPrimitives.ReadUInt32LittleEndian(fmt.AsSpan(16, 4));
+        uint actualFmt = BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(16, 4));
         if (actualFmt != pixFmt)
             return false;
 
-        Width = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.AsSpan(8, 4));
-        Height = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.AsSpan(12, 4));
+        Width = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(8, 4));
+        Height = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(12, 4));
         PixelFormat = actualFmt;
-        BytesPerLine = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.AsSpan(24, 4));
+        BytesPerLine = (int)BinaryPrimitives.ReadUInt32LittleEndian(fmt.Slice(24, 4));
         return Width > 0 && Height > 0;
     }
 
     private void ConfigureFps(int requestedFps)
     {
-        var parm = new byte[204];
-        BinaryPrimitives.WriteUInt32LittleEndian(parm.AsSpan(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+        Span<byte> parm = stackalloc byte[204];
+        BinaryPrimitives.WriteUInt32LittleEndian(parm.Slice(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
 
         if (requestedFps > 0)
         {
-            BinaryPrimitives.WriteUInt32LittleEndian(parm.AsSpan(12, 4), 1);
-            BinaryPrimitives.WriteUInt32LittleEndian(parm.AsSpan(16, 4), (uint)requestedFps);
+            BinaryPrimitives.WriteUInt32LittleEndian(parm.Slice(12, 4), 1);
+            BinaryPrimitives.WriteUInt32LittleEndian(parm.Slice(16, 4), (uint)requestedFps);
             IoctlRetry(_fd, VIDIOC_S_PARM, parm);
         }
 
-        Array.Clear(parm);
-        BinaryPrimitives.WriteUInt32LittleEndian(parm.AsSpan(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+        parm.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(parm.Slice(0, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
         if (IoctlRetry(_fd, VIDIOC_G_PARM, parm) == 0)
         {
-            uint num = BinaryPrimitives.ReadUInt32LittleEndian(parm.AsSpan(12, 4));
-            uint den = BinaryPrimitives.ReadUInt32LittleEndian(parm.AsSpan(16, 4));
+            uint num = BinaryPrimitives.ReadUInt32LittleEndian(parm.Slice(12, 4));
+            uint den = BinaryPrimitives.ReadUInt32LittleEndian(parm.Slice(16, 4));
             if (num > 0 && den > 0)
                 Fps = (double)den / num;
         }
@@ -225,28 +223,28 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
     private bool InitMmapAndStart()
     {
-        var req = new byte[20];
-        BinaryPrimitives.WriteUInt32LittleEndian(req.AsSpan(0, 4), BufferCount);
-        BinaryPrimitives.WriteUInt32LittleEndian(req.AsSpan(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
-        BinaryPrimitives.WriteUInt32LittleEndian(req.AsSpan(8, 4), V4L2_MEMORY_MMAP);
+        Span<byte> req = stackalloc byte[20];
+        BinaryPrimitives.WriteUInt32LittleEndian(req.Slice(0, 4), BufferCount);
+        BinaryPrimitives.WriteUInt32LittleEndian(req.Slice(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+        BinaryPrimitives.WriteUInt32LittleEndian(req.Slice(8, 4), V4L2_MEMORY_MMAP);
         if (IoctlRetry(_fd, VIDIOC_REQBUFS, req) != 0)
             return false;
 
-        uint allocated = BinaryPrimitives.ReadUInt32LittleEndian(req.AsSpan(0, 4));
+        uint allocated = BinaryPrimitives.ReadUInt32LittleEndian(req.Slice(0, 4));
         if (allocated == 0) return false;
 
-        var buf = new byte[88];
+        Span<byte> buf = stackalloc byte[88];
         for (uint i = 0; i < allocated; i++)
         {
-            Array.Clear(buf);
-            BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0, 4), i);
-            BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
-            BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(60, 4), V4L2_MEMORY_MMAP);
+            buf.Clear();
+            BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(0, 4), i);
+            BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+            BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(60, 4), V4L2_MEMORY_MMAP);
             if (IoctlRetry(_fd, VIDIOC_QUERYBUF, buf) != 0)
                 return false;
 
-            uint length = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(72, 4));
-            uint offset = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(64, 4));
+            uint length = BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(72, 4));
+            uint offset = BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(64, 4));
 
             nint ptr = mmap(0, length, PROT_READ | PROT_WRITE, MAP_SHARED, _fd, offset);
             if (ptr == MAP_FAILED)
@@ -266,54 +264,17 @@ internal sealed class LinuxV4l2Capture : IDisposable
         return true;
     }
 
+    public int? ReadExposure() =>
+        _fd >= 0 ? TryGetControl(_fd, V4L2_CID_EXPOSURE_ABSOLUTE) : null;
+
     /// <summary>
-    /// Przełącza kamerę w tryb manualny na czas pomiaru jasności, dobierając domyślne (lub środkowe)
-    /// wartości ekspozycji i wzmocnienia z VIDIOC_QUERYCTRL. Poprzednie wartości są przywracane w Dispose().
+    /// Normalizuje surową luminancję klatki (0-255) na podstawie bieżącej ekspozycji (wyłącznie odczyt,
+    /// bez modyfikowania rejestrów sprzętowych kamery).
     /// </summary>
-    public void ApplyFixedMeasurementExposure()
-    {
-        if (_fd < 0) return;
-
-        if (!_controlsSaved)
-        {
-            _savedAutoExposure = TryGetControl(_fd, V4L2_CID_EXPOSURE_AUTO);
-            _savedExposureAbsolute = TryGetControl(_fd, V4L2_CID_EXPOSURE_ABSOLUTE);
-            _savedGain = TryGetControl(_fd, V4L2_CID_GAIN);
-            _controlsSaved = true;
-        }
-
-        SetControl(_fd, V4L2_CID_EXPOSURE_AUTO, V4L2_EXPOSURE_MANUAL);
-
-        var expSpec = QueryControlSpec(_fd, V4L2_CID_EXPOSURE_ABSOLUTE);
-        int targetExp = expSpec is { } es
-            ? (es.Default > es.Min ? es.Default : (es.Min + es.Max) / 2)
-            : 156;
-        SetControl(_fd, V4L2_CID_EXPOSURE_ABSOLUTE, targetExp);
-
-        if (QueryControlSpec(_fd, V4L2_CID_GAIN) is { } gs && gs.Max > gs.Min)
-        {
-            int targetGain = gs.Default > gs.Min ? gs.Default : (gs.Min + gs.Max) / 2;
-            SetControl(_fd, V4L2_CID_GAIN, targetGain);
-        }
-    }
-
-    private void RestoreControls()
-    {
-        if (_fd < 0 || !_controlsSaved) return;
-        try
-        {
-            int restoreMode = _savedAutoExposure
-                              ?? QueryControlSpec(_fd, V4L2_CID_EXPOSURE_AUTO)?.Default
-                              ?? 3;
-            if (_savedGain is { } savedGain)
-                SetControl(_fd, V4L2_CID_GAIN, savedGain);
-            if (restoreMode == V4L2_EXPOSURE_MANUAL && _savedExposureAbsolute is { } savedExp)
-                SetControl(_fd, V4L2_CID_EXPOSURE_ABSOLUTE, savedExp);
-            SetControl(_fd, V4L2_CID_EXPOSURE_AUTO, restoreMode);
-        }
-        catch { }
-        _controlsSaved = false;
-    }
+    public double NormalizeLuma(double rawLuma, int? exposure) =>
+        exposure is { } exp
+            ? CameraPlatform.NormalizeLuma(rawLuma, exp, double.NaN, exposureRef: _expRef)
+            : rawLuma;
 
     public unsafe bool TryReadLuma(out double luma, int timeoutMs = 1500)
     {
@@ -336,9 +297,14 @@ internal sealed class LinuxV4l2Capture : IDisposable
         }
     }
 
-    public bool TryReadBgra(out byte[] bgra, out int width, out int height, int timeoutMs = 1000)
+    public unsafe bool TryReadBgra(
+        Func<int, int, WriteableBitmap> acquireBitmap,
+        out WriteableBitmap? bitmap,
+        out int width,
+        out int height,
+        int timeoutMs = 1000)
     {
-        bgra = Array.Empty<byte>();
+        bitmap = null;
         width = Width;
         height = Height;
         if (!DequeueFrame(timeoutMs, out int bufIndex, out int bytesUsed))
@@ -346,18 +312,65 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
         try
         {
+            nint ptr = _buffers[bufIndex].Ptr;
             if (PixelFormat == V4L2_PIX_FMT_MJPEG)
             {
-                if (!TryDecodeMjpegPtr(_buffers[bufIndex].Ptr, bytesUsed, out width, out height))
+                using var skData = SKData.Create(ptr, bytesUsed);
+                if (skData == null) return false;
+                using var codec = SKCodec.Create(skData);
+                if (codec == null) return false;
+
+                int w = codec.Info.Width;
+                int h = codec.Info.Height;
+                var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque);
+                var bmp = acquireBitmap(w, h);
+                bool ok;
+                using (var fb = bmp.Lock())
+                {
+                    if (fb.RowBytes == w * 4)
+                    {
+                        ok = codec.GetPixels(info, fb.Address) == SKCodecResult.Success;
+                    }
+                    else
+                    {
+                        int needed = w * h * 4;
+                        if (_bgraBuf.Length < needed) _bgraBuf = new byte[needed];
+                        fixed (byte* tmp = _bgraBuf)
+                            ok = codec.GetPixels(info, (nint)tmp) == SKCodecResult.Success;
+                        if (ok)
+                        {
+                            int rowBytes = w * 4;
+                            for (int y = 0; y < h; y++)
+                                Marshal.Copy(_bgraBuf, y * rowBytes, fb.Address + y * fb.RowBytes, rowBytes);
+                        }
+                    }
+                }
+                if (!ok)
+                {
+                    bmp.Dispose();
                     return false;
-                bgra = _bgraBuf;
+                }
+                width = w;
+                height = h;
+                bitmap = bmp;
                 return true;
             }
 
-            CopyBuffer(bufIndex, bytesUsed);
-            if (!TryConvertToBgra(_rawBuf.AsSpan(0, bytesUsed), out width, out height))
+            if (Width <= 0 || Height <= 0)
                 return false;
-            bgra = _bgraBuf;
+
+            var data = new ReadOnlySpan<byte>((void*)ptr, bytesUsed);
+            var targetBmp = acquireBitmap(Width, Height);
+            bool converted;
+            using (var fb = targetBmp.Lock())
+                converted = TryConvertToBgra(data, (byte*)fb.Address, fb.RowBytes);
+
+            if (!converted)
+            {
+                targetBmp.Dispose();
+                return false;
+            }
+            bitmap = targetBmp;
             return true;
         }
         finally
@@ -366,12 +379,12 @@ internal sealed class LinuxV4l2Capture : IDisposable
         }
     }
 
-    public CameraDebugInfo ReadDebugInfo(double readMs, bool reused)
+    public CameraDebugInfo ReadDebugInfo(double readMs, bool reused, int? exposure)
     {
         double brightness = GetControl(_fd, V4L2_CID_BRIGHTNESS);
         double contrast = GetControl(_fd, V4L2_CID_CONTRAST);
         double autoExp = GetControl(_fd, V4L2_CID_EXPOSURE_AUTO);
-        double exposure = GetControl(_fd, V4L2_CID_EXPOSURE_ABSOLUTE);
+        double exp = exposure ?? -1;
         double gain = GetControl(_fd, V4L2_CID_GAIN);
 
         return new CameraDebugInfo(
@@ -382,7 +395,7 @@ internal sealed class LinuxV4l2Capture : IDisposable
             brightness,
             contrast,
             autoExp,
-            exposure,
+            exp,
             gain,
             DecodeFourCc(PixelFormat),
             readMs,
@@ -440,13 +453,6 @@ internal sealed class LinuxV4l2Capture : IDisposable
         BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
         BinaryPrimitives.WriteUInt32LittleEndian(buf.Slice(60, 4), V4L2_MEMORY_MMAP);
         IoctlRetry(_fd, VIDIOC_QBUF, buf);
-    }
-
-    private void CopyBuffer(int bufIndex, int bytesUsed)
-    {
-        if (_rawBuf.Length < bytesUsed)
-            _rawBuf = new byte[bytesUsed];
-        Marshal.Copy(_buffers[bufIndex].Ptr, _rawBuf, 0, bytesUsed);
     }
 
     private bool TryComputeLuma(ReadOnlySpan<byte> data, out double luma)
@@ -522,28 +528,18 @@ internal sealed class LinuxV4l2Capture : IDisposable
         return true;
     }
 
-    private bool TryConvertToBgra(ReadOnlySpan<byte> data, out int outW, out int outH)
+    private unsafe bool TryConvertToBgra(ReadOnlySpan<byte> data, byte* dstBase, int dstStride)
     {
-        outW = Width;
-        outH = Height;
-
-        if (PixelFormat == V4L2_PIX_FMT_MJPEG)
-            return TryDecodeMjpeg(data, out outW, out outH);
-
-        int needed = Width * Height * 4;
-        if (_bgraBuf.Length < needed)
-            _bgraBuf = new byte[needed];
-
         switch (PixelFormat)
         {
             case V4L2_PIX_FMT_YUYV:
             {
                 int stride = BytesPerLine >= Width * 2 ? BytesPerLine : Width * 2;
-                int dst = 0;
                 for (int y = 0; y < Height; y++)
                 {
                     int row = y * stride;
                     if (row + Width * 2 > data.Length) return false;
+                    uint* dst = (uint*)(dstBase + y * (long)dstStride);
                     for (int x = 0; x < Width; x += 2)
                     {
                         int o = row + x * 2;
@@ -551,10 +547,9 @@ internal sealed class LinuxV4l2Capture : IDisposable
                         int u = data[o + 1] - 128;
                         int y1 = data[o + 2];
                         int v = data[o + 3] - 128;
-
-                        WriteYuvPixel(_bgraBuf, ref dst, y0, u, v);
+                        dst[x] = PackYuvBgra(y0, u, v);
                         if (x + 1 < Width)
-                            WriteYuvPixel(_bgraBuf, ref dst, y1, u, v);
+                            dst[x + 1] = PackYuvBgra(y1, u, v);
                     }
                 }
                 return true;
@@ -564,18 +559,15 @@ internal sealed class LinuxV4l2Capture : IDisposable
                 int stride = BytesPerLine >= Width ? BytesPerLine : Width;
                 int uvStart = stride * Height;
                 if (uvStart + stride * (Height / 2) > data.Length) return false;
-                int dst = 0;
                 for (int y = 0; y < Height; y++)
                 {
                     int yRow = y * stride;
                     int uvRow = uvStart + (y / 2) * stride;
+                    uint* dst = (uint*)(dstBase + y * (long)dstStride);
                     for (int x = 0; x < Width; x++)
                     {
-                        int yv = data[yRow + x];
                         int uvIdx = uvRow + (x & ~1);
-                        int u = data[uvIdx] - 128;
-                        int v = data[uvIdx + 1] - 128;
-                        WriteYuvPixel(_bgraBuf, ref dst, yv, u, v);
+                        dst[x] = PackYuvBgra(data[yRow + x], data[uvIdx] - 128, data[uvIdx + 1] - 128);
                     }
                 }
                 return true;
@@ -583,18 +575,15 @@ internal sealed class LinuxV4l2Capture : IDisposable
             case V4L2_PIX_FMT_GREY:
             {
                 int stride = BytesPerLine >= Width ? BytesPerLine : Width;
-                int dst = 0;
                 for (int y = 0; y < Height; y++)
                 {
                     int row = y * stride;
                     if (row + Width > data.Length) return false;
+                    uint* dst = (uint*)(dstBase + y * (long)dstStride);
                     for (int x = 0; x < Width; x++)
                     {
-                        byte g = data[row + x];
-                        _bgraBuf[dst++] = g;
-                        _bgraBuf[dst++] = g;
-                        _bgraBuf[dst++] = g;
-                        _bgraBuf[dst++] = 255;
+                        uint g = data[row + x];
+                        dst[x] = g | (g << 8) | (g << 16) | 0xFF000000u;
                     }
                 }
                 return true;
@@ -604,16 +593,12 @@ internal sealed class LinuxV4l2Capture : IDisposable
         }
     }
 
-    private static void WriteYuvPixel(byte[] dst, ref int pos, int y, int u, int v)
+    private static uint PackYuvBgra(int y, int u, int v)
     {
-        int c = y;
-        int r = c + ((359 * v) >> 8);
-        int g = c - ((88 * u + 183 * v) >> 8);
-        int b = c + ((454 * u) >> 8);
-        dst[pos++] = (byte)Math.Clamp(b, 0, 255);
-        dst[pos++] = (byte)Math.Clamp(g, 0, 255);
-        dst[pos++] = (byte)Math.Clamp(r, 0, 255);
-        dst[pos++] = 255;
+        int r = Math.Clamp(y + ((359 * v) >> 8), 0, 255);
+        int g = Math.Clamp(y - ((88 * u + 183 * v) >> 8), 0, 255);
+        int b = Math.Clamp(y + ((454 * u) >> 8), 0, 255);
+        return (uint)b | ((uint)g << 8) | ((uint)r << 16) | 0xFF000000u;
     }
 
     private unsafe bool TryDecodeMjpegPtr(nint ptr, int length, out int outW, out int outH)
@@ -636,28 +621,6 @@ internal sealed class LinuxV4l2Capture : IDisposable
             return codec.GetPixels(info, (nint)dst) == SKCodecResult.Success;
     }
 
-    private bool TryDecodeMjpeg(ReadOnlySpan<byte> data, out int outW, out int outH)
-    {
-        outW = Width;
-        outH = Height;
-        using var skData = SKData.CreateCopy(data);
-        using var codec = SKCodec.Create(skData);
-        if (codec == null) return false;
-
-        outW = codec.Info.Width;
-        outH = codec.Info.Height;
-        int needed = outW * outH * 4;
-        if (_bgraBuf.Length < needed)
-            _bgraBuf = new byte[needed];
-
-        var info = new SKImageInfo(outW, outH, SKColorType.Bgra8888, SKAlphaType.Opaque);
-        unsafe
-        {
-            fixed (byte* dst = _bgraBuf)
-                return codec.GetPixels(info, (nint)dst) == SKCodecResult.Success;
-        }
-    }
-
     public static Dictionary<(int W, int H), HashSet<int>> ListResolutions(int cameraIndex)
     {
         var result = new Dictionary<(int W, int H), HashSet<int>>();
@@ -667,23 +630,23 @@ internal sealed class LinuxV4l2Capture : IDisposable
         try
         {
             var formats = EnumPixelFormats(fd);
-            var fsize = new byte[44];
-            var fival = new byte[52];
+            Span<byte> fsize = stackalloc byte[44];
+            Span<byte> fival = stackalloc byte[52];
 
             foreach (uint fmt in formats)
             {
                 for (uint i = 0; ; i++)
                 {
-                    Array.Clear(fsize);
-                    BinaryPrimitives.WriteUInt32LittleEndian(fsize.AsSpan(0, 4), i);
-                    BinaryPrimitives.WriteUInt32LittleEndian(fsize.AsSpan(4, 4), fmt);
+                    fsize.Clear();
+                    BinaryPrimitives.WriteUInt32LittleEndian(fsize.Slice(0, 4), i);
+                    BinaryPrimitives.WriteUInt32LittleEndian(fsize.Slice(4, 4), fmt);
                     if (IoctlRetry(fd, VIDIOC_ENUM_FRAMESIZES, fsize) != 0) break;
 
-                    uint fsizeType = BinaryPrimitives.ReadUInt32LittleEndian(fsize.AsSpan(8, 4));
+                    uint fsizeType = BinaryPrimitives.ReadUInt32LittleEndian(fsize.Slice(8, 4));
                     if (fsizeType != V4L2_FRMSIZE_TYPE_DISCRETE) continue;
 
-                    int w = (int)BinaryPrimitives.ReadUInt32LittleEndian(fsize.AsSpan(12, 4));
-                    int h = (int)BinaryPrimitives.ReadUInt32LittleEndian(fsize.AsSpan(16, 4));
+                    int w = (int)BinaryPrimitives.ReadUInt32LittleEndian(fsize.Slice(12, 4));
+                    int h = (int)BinaryPrimitives.ReadUInt32LittleEndian(fsize.Slice(16, 4));
                     if (w <= 0 || h <= 0) continue;
 
                     if (!result.TryGetValue((w, h), out var fpsSet))
@@ -694,18 +657,18 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
                     for (uint j = 0; ; j++)
                     {
-                        Array.Clear(fival);
-                        BinaryPrimitives.WriteUInt32LittleEndian(fival.AsSpan(0, 4), j);
-                        BinaryPrimitives.WriteUInt32LittleEndian(fival.AsSpan(4, 4), fmt);
-                        BinaryPrimitives.WriteUInt32LittleEndian(fival.AsSpan(8, 4), (uint)w);
-                        BinaryPrimitives.WriteUInt32LittleEndian(fival.AsSpan(12, 4), (uint)h);
+                        fival.Clear();
+                        BinaryPrimitives.WriteUInt32LittleEndian(fival.Slice(0, 4), j);
+                        BinaryPrimitives.WriteUInt32LittleEndian(fival.Slice(4, 4), fmt);
+                        BinaryPrimitives.WriteUInt32LittleEndian(fival.Slice(8, 4), (uint)w);
+                        BinaryPrimitives.WriteUInt32LittleEndian(fival.Slice(12, 4), (uint)h);
                         if (IoctlRetry(fd, VIDIOC_ENUM_FRAMEINTERVALS, fival) != 0) break;
 
-                        uint fivalType = BinaryPrimitives.ReadUInt32LittleEndian(fival.AsSpan(16, 4));
+                        uint fivalType = BinaryPrimitives.ReadUInt32LittleEndian(fival.Slice(16, 4));
                         if (fivalType != V4L2_FRMIVAL_TYPE_DISCRETE) continue;
 
-                        uint num = BinaryPrimitives.ReadUInt32LittleEndian(fival.AsSpan(20, 4));
-                        uint den = BinaryPrimitives.ReadUInt32LittleEndian(fival.AsSpan(24, 4));
+                        uint num = BinaryPrimitives.ReadUInt32LittleEndian(fival.Slice(20, 4));
+                        uint den = BinaryPrimitives.ReadUInt32LittleEndian(fival.Slice(24, 4));
                         if (num > 0 && den > 0)
                         {
                             int rounded = (int)Math.Round((double)den / num);
@@ -731,13 +694,13 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
         try
         {
-            var qctrl = new byte[68];
-            BinaryPrimitives.WriteUInt32LittleEndian(qctrl.AsSpan(0, 4), V4L2_CID_EXPOSURE_ABSOLUTE);
+            Span<byte> qctrl = stackalloc byte[68];
+            BinaryPrimitives.WriteUInt32LittleEndian(qctrl.Slice(0, 4), V4L2_CID_EXPOSURE_ABSOLUTE);
             if (IoctlRetry(fd, VIDIOC_QUERYCTRL, qctrl) != 0)
                 return null;
 
-            int min = BinaryPrimitives.ReadInt32LittleEndian(qctrl.AsSpan(40, 4));
-            int max = BinaryPrimitives.ReadInt32LittleEndian(qctrl.AsSpan(44, 4));
+            int min = BinaryPrimitives.ReadInt32LittleEndian(qctrl.Slice(40, 4));
+            int max = BinaryPrimitives.ReadInt32LittleEndian(qctrl.Slice(44, 4));
             return max > min ? new CameraExposureRange(min, max) : null;
         }
         finally
@@ -749,32 +712,24 @@ internal sealed class LinuxV4l2Capture : IDisposable
     private static List<uint> EnumPixelFormats(int fd)
     {
         var list = new List<uint>();
-        var desc = new byte[64];
+        Span<byte> desc = stackalloc byte[64];
         for (uint i = 0; ; i++)
         {
-            Array.Clear(desc);
-            BinaryPrimitives.WriteUInt32LittleEndian(desc.AsSpan(0, 4), i);
-            BinaryPrimitives.WriteUInt32LittleEndian(desc.AsSpan(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
+            desc.Clear();
+            BinaryPrimitives.WriteUInt32LittleEndian(desc.Slice(0, 4), i);
+            BinaryPrimitives.WriteUInt32LittleEndian(desc.Slice(4, 4), V4L2_BUF_TYPE_VIDEO_CAPTURE);
             if (IoctlRetry(fd, VIDIOC_ENUM_FMT, desc) != 0) break;
-            list.Add(BinaryPrimitives.ReadUInt32LittleEndian(desc.AsSpan(44, 4)));
+            list.Add(BinaryPrimitives.ReadUInt32LittleEndian(desc.Slice(44, 4)));
         }
         return list;
     }
 
-    private static void SetControl(int fd, uint id, int value)
-    {
-        var ctrl = new byte[8];
-        BinaryPrimitives.WriteUInt32LittleEndian(ctrl.AsSpan(0, 4), id);
-        BinaryPrimitives.WriteInt32LittleEndian(ctrl.AsSpan(4, 4), value);
-        IoctlRetry(fd, VIDIOC_S_CTRL, ctrl);
-    }
-
     private static int? TryGetControl(int fd, uint id)
     {
-        var ctrl = new byte[8];
-        BinaryPrimitives.WriteUInt32LittleEndian(ctrl.AsSpan(0, 4), id);
+        Span<byte> ctrl = stackalloc byte[8];
+        BinaryPrimitives.WriteUInt32LittleEndian(ctrl.Slice(0, 4), id);
         if (IoctlRetry(fd, VIDIOC_G_CTRL, ctrl) != 0) return null;
-        return BinaryPrimitives.ReadInt32LittleEndian(ctrl.AsSpan(4, 4));
+        return BinaryPrimitives.ReadInt32LittleEndian(ctrl.Slice(4, 4));
     }
 
     private static double GetControl(int fd, uint id) =>
@@ -782,12 +737,12 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
     private static (int Min, int Max, int Default)? QueryControlSpec(int fd, uint id)
     {
-        var qctrl = new byte[68];
-        BinaryPrimitives.WriteUInt32LittleEndian(qctrl.AsSpan(0, 4), id);
+        Span<byte> qctrl = stackalloc byte[68];
+        BinaryPrimitives.WriteUInt32LittleEndian(qctrl.Slice(0, 4), id);
         if (IoctlRetry(fd, VIDIOC_QUERYCTRL, qctrl) != 0) return null;
-        int min = BinaryPrimitives.ReadInt32LittleEndian(qctrl.AsSpan(40, 4));
-        int max = BinaryPrimitives.ReadInt32LittleEndian(qctrl.AsSpan(44, 4));
-        int def = BinaryPrimitives.ReadInt32LittleEndian(qctrl.AsSpan(52, 4));
+        int min = BinaryPrimitives.ReadInt32LittleEndian(qctrl.Slice(40, 4));
+        int max = BinaryPrimitives.ReadInt32LittleEndian(qctrl.Slice(44, 4));
+        int def = BinaryPrimitives.ReadInt32LittleEndian(qctrl.Slice(52, 4));
         return (min, max, def);
     }
 
@@ -835,7 +790,6 @@ internal sealed class LinuxV4l2Capture : IDisposable
 
         if (_fd >= 0)
         {
-            RestoreControls();
             try { close(_fd); } catch { }
             _fd = -1;
         }

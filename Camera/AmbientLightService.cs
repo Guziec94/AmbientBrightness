@@ -210,11 +210,11 @@ public sealed class AmbientLightService : IDisposable
         }
     }
 
-    public void Dispose()
+    private bool TryBeginShutdown()
     {
         lock (_stateLock)
         {
-            if (_disposed) return;
+            if (_disposed) return false;
             _disposed = true;
             _cts.Cancel();
             if (_activeDelayCts is { } active)
@@ -222,8 +222,19 @@ public sealed class AmbientLightService : IDisposable
                 try { active.Cancel(); }
                 catch (ObjectDisposedException) { }
             }
+            return true;
         }
+    }
 
+    public async Task StopAsync()
+    {
+        if (!TryBeginShutdown()) return;
+        await Task.WhenAny(Task.Run(CameraLightSensor.Release), Task.Delay(500));
+    }
+
+    public void Dispose()
+    {
+        if (!TryBeginShutdown()) return;
         Task.Run(CameraLightSensor.Release).Wait(500);
     }
 }

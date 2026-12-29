@@ -125,6 +125,10 @@ This will also reset all monitor curves, camera selection, language, theme, and 
   <data name="CameraSettings_Fps" xml:space="preserve"><value>FPS</value></data>
   <data name="CameraSettings_Exposure" xml:space="preserve"><value>Exposure</value></data>
   <data name="CameraSettings_LivePreview" xml:space="preserve"><value>Live preview</value></data>
+  <data name="CameraSettings_SystemSettingsTooltip" xml:space="preserve"><value>Open system camera settings</value></data>
+  <data name="CameraSettings_SystemSettingsMissing" xml:space="preserve"><value>No system camera settings tool was found.
+
+On Linux, install qv4l2 or guvcview.</value></data>
   <data name="CameraSettings_Scanning" xml:space="preserve"><value>Scanning resolutions…</value></data>
   <data name="CameraSettings_DetectedCount" xml:space="preserve"><value>Detected resolutions: {0}</value></data>
   <data name="CameraSettings_NoModes" xml:space="preserve"><value>No modes detected (camera busy?).</value></data>

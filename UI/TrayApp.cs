@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using AmbientBrightness.Brightness;
 using AmbientBrightness.Camera;
 using AmbientBrightness.Configuration;
@@ -45,6 +44,7 @@ public sealed class TrayApp : IDisposable
     private TrayIconState _iconState;
     private bool _manualApplying;
     private bool _disposed;
+    private bool _exiting;
     private SettingsWindow? _window;
     private AboutWindow? _aboutWindow;
     private bool _openingSettings;
@@ -86,7 +86,7 @@ public sealed class TrayApp : IDisposable
         _aboutItem.Click += (_, _) => ShowAbout();
 
         _exitItem = new NativeMenuItem(Strings.Tray_Exit);
-        _exitItem.Click += (_, _) => Exit();
+        _exitItem.Click += async (_, _) => await ExitAsync();
 
         var menu = new NativeMenu();
         menu.Add(_autoItem);
@@ -505,16 +505,16 @@ public sealed class TrayApp : IDisposable
         bool open = await DialogWindow.ConfirmAsync(_window, Strings.Tray_CameraUnavailableTitle, msg, _icon);
         if (!open) return;
 
-        try { Process.Start(new ProcessStartInfo("ms-settings:camera") { UseShellExecute = true }); }
-        catch
-        {
-            try { Process.Start(new ProcessStartInfo("ms-settings:privacy-webcam") { UseShellExecute = true }); }
-            catch { /* brak możliwości otwarcia ustawień */ }
-        }
+        CameraPlatform.TryOpenSystemSettings(_s.CameraIndex);
     }
 
-    private void Exit()
+    private async Task ExitAsync()
     {
+        if (_exiting || _disposed) return;
+        _exiting = true;
+        _tray.IsVisible = false;
+        _lightService.Measured -= OnLightMeasured;
+        await _lightService.StopAsync();
         Dispose();
         _desktop.Shutdown();
     }

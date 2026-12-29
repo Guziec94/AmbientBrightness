@@ -66,7 +66,12 @@ public sealed class CurveEditorControl : Control
     public double? CurrentLuma
     {
         get => _currentLuma;
-        set { _currentLuma = value; InvalidateVisual(); }
+        set
+        {
+            if (Nullable.Equals(_currentLuma, value)) return;
+            _currentLuma = value;
+            InvalidateVisual();
+        }
     }
 
     public void SetPoints(IEnumerable<CurvePoint> points)

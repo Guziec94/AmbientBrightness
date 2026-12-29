@@ -25,7 +25,21 @@ public sealed class CameraSettingsWindow : Window
 
     private readonly ComboBox _cmbRes = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _cmbFps = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly CheckBox _chkPreview = new() { Content = Strings.CameraSettings_LivePreview, IsChecked = false };
+    private readonly CheckBox _chkPreview = new() { Content = Strings.CameraSettings_LivePreview, IsChecked = false, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _btnSystemSettings = new()
+    {
+        Content = new PathIcon
+        {
+            Width = 15,
+            Height = 15,
+            Data = Geometry.Parse("M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z"),
+        },
+        Width = 32,
+        Height = 30,
+        Padding = new Thickness(0),
+        HorizontalContentAlignment = HorizontalAlignment.Center,
+        VerticalContentAlignment = VerticalAlignment.Center,
+    };
     private readonly Border _previewHost = new()
     {
         Width = 320,
@@ -58,6 +72,8 @@ public sealed class CameraSettingsWindow : Window
     private bool _syncing;
     private bool _saved;
     private bool _forceClose;
+    private bool _closing;
+    private bool _previewStopped;
     private int _initialWidth;
     private int _initialHeight;
     private int _initialFps;
@@ -91,8 +107,25 @@ public sealed class CameraSettingsWindow : Window
         UiHelpers.AddRow(grid, 0, Strings.CameraSettings_Resolution, _cmbRes);
         UiHelpers.AddRow(grid, 1, Strings.CameraSettings_Fps, _cmbFps);
 
+        ToolTip.SetTip(_btnSystemSettings, Strings.CameraSettings_SystemSettingsTooltip);
+        _btnSystemSettings.Click += async (_, _) =>
+        {
+            if (!CameraPlatform.TryOpenSystemSettings(_camera.Index))
+            {
+                await DialogWindow.ShowInfoAsync(
+                    this,
+                    Strings.CameraSettings_Title,
+                    Strings.CameraSettings_SystemSettingsMissing,
+                    Icon);
+            }
+        };
+        var previewRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        previewRow.Children.Add(_chkPreview);
+        Grid.SetColumn(_btnSystemSettings, 1);
+        previewRow.Children.Add(_btnSystemSettings);
+
         root.Children.Add(grid);
-        root.Children.Add(_chkPreview);
+        root.Children.Add(previewRow);
         root.Children.Add(_previewHost);
         root.Children.Add(_lblPreviewInfo);
         root.Children.Add(_lblStatus);
@@ -118,7 +151,7 @@ public sealed class CameraSettingsWindow : Window
             if (!_ready) return;
             _ = RestartPreviewAsync();
         };
-        _btnSave.Click += (_, _) => Save();
+        _btnSave.Click += async (_, _) => await SaveAsync();
 
         KeyDown += (_, e) =>
         {
@@ -250,8 +283,24 @@ public sealed class CameraSettingsWindow : Window
         return w != _initialWidth || h != _initialHeight || fps != _initialFps;
     }
 
+    private async Task StopPreviewAndClearAsync()
+    {
+        _previewGen++;
+        await _previewService.StopAsync();
+        ClearPreviewImage();
+        _previewStopped = true;
+    }
+
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
+        if (_previewStopped) return;
+
+        if (_closing)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         if (!_forceClose && !_saved && HasUnsavedChanges())
         {
             e.Cancel = true;
@@ -260,22 +309,35 @@ public sealed class CameraSettingsWindow : Window
                 Title ?? Strings.CameraSettings_Title,
                 Strings.Common_UnsavedChanges,
                 Icon);
-            if (!discard) return;
+            if (!discard || _previewStopped || _closing || !IsVisible) return;
+            _forceClose = true;
+            _closing = true;
+            await StopPreviewAndClearAsync();
+            Close();
+            return;
+        }
+
+        if (_previewService.IsRunning)
+        {
+            e.Cancel = true;
+            _closing = true;
+            await StopPreviewAndClearAsync();
             _forceClose = true;
             Close();
             return;
         }
 
         _previewGen++;
-        _previewService.StopSync();
         ClearPreviewImage();
+        _previewStopped = true;
     }
 
-    private void Save()
+    private async Task SaveAsync()
     {
-        _previewGen++;
-        _previewService.StopSync();
-        ClearPreviewImage();
+        if (_closing || _previewStopped) return;
+        _closing = true;
+        _btnSave.IsEnabled = false;
+        await StopPreviewAndClearAsync();
 
         if (_cmbRes.SelectedItem is CameraResolution res)
         {

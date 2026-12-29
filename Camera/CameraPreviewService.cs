@@ -1,15 +1,14 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using AmbientBrightness.Resources;
 using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using OpenCvSharp;
 
 namespace AmbientBrightness.Camera;
 
 /// <summary>
 /// Strumień podglądu na żywo z kamery (Avalonia WriteableBitmap) z pomiarem rzeczywistego FPS.
+/// Windows: Media Foundation. Linux: V4L2.
 /// </summary>
 public sealed class CameraPreviewService
 {
@@ -57,8 +56,10 @@ public sealed class CameraPreviewService
         _cts = cts;
         _task = OperatingSystem.IsLinux()
             ? Task.Run(() => RunLoopLinux(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus))
-            : Task.Run(() => RunLoop(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus));
+            : Task.Run(() => RunLoopWindows(cameraIndex, width, height, fps, cts.Token, onFrame, onStatus));
     }
+
+    public bool IsRunning => _cts != null;
 
     public async Task StopAsync()
     {
@@ -70,17 +71,7 @@ public sealed class CameraPreviewService
         ClearSpareBitmap();
     }
 
-    public void StopSync()
-    {
-        if (_cts == null) return;
-        _cts.Cancel();
-        try { _task.Wait(); } catch { }
-        _cts.Dispose();
-        _cts = null;
-        ClearSpareBitmap();
-    }
-
-    private void RunLoop(
+    private void RunLoopWindows(
         int cameraIndex,
         int width,
         int height,
@@ -89,7 +80,9 @@ public sealed class CameraPreviewService
         Action<WriteableBitmap, int, int, double> onFrame,
         Action<string> onStatus)
     {
-        VideoCapture? cap = null;
+        if (!OperatingSystem.IsWindows()) return;
+
+        MediaFoundationCapture? cap = null;
         try
         {
             for (int attempt = 0; attempt < 3 && !ct.IsCancellationRequested; attempt++)
@@ -99,17 +92,8 @@ public sealed class CameraPreviewService
                 lock (CameraLightSensor.CacheLock)
                 {
                     CameraLightSensor.Release();
-                    try
-                    {
-                        var candidate = new VideoCapture(cameraIndex, CameraPlatform.CaptureApi);
-                        if (candidate.IsOpened())
-                        {
-                            cap = candidate;
-                            break;
-                        }
-                        candidate.Dispose();
-                    }
-                    catch { /* filtr DirectShow/V4L2 bywa jeszcze w trakcie zwalniania */ }
+                    cap = MediaFoundationCapture.Open(cameraIndex, width, height, fps);
+                    if (cap is not null) break;
                 }
             }
 
@@ -119,28 +103,24 @@ public sealed class CameraPreviewService
                 return;
             }
 
-            lock (CameraLightSensor.CacheLock)
-            {
-                if (ct.IsCancellationRequested) return;
-                if (width > 0 && height > 0)
-                {
-                    cap.Set(VideoCaptureProperties.FrameWidth, width);
-                    if (ct.IsCancellationRequested) return;
-                    cap.Set(VideoCaptureProperties.FrameHeight, height);
-                }
-                if (fps > 0 && !ct.IsCancellationRequested)
-                    cap.Set(VideoCaptureProperties.Fps, fps);
-            }
-
-            using var frame = new Mat();
-            using var bgra = new Mat();
             long fpsStart = Stopwatch.GetTimestamp();
             int frames = 0;
+            int failStreak = 0;
             double actualFps = 0;
 
             while (!ct.IsCancellationRequested)
             {
-                if (!cap.Read(frame) || frame.Empty() || frame.Channels() != 3) continue;
+                if (!cap.TryReadBgra(AcquireBitmap, out WriteableBitmap? bmp, out int w, out int h) || bmp is null)
+                {
+                    if (++failStreak >= 10)
+                    {
+                        onStatus(Strings.CameraSettings_PreviewUnavailable);
+                        return;
+                    }
+                    ct.WaitHandle.WaitOne(25);
+                    continue;
+                }
+                failStreak = 0;
 
                 frames++;
                 double elapsed = Stopwatch.GetElapsedTime(fpsStart).TotalSeconds;
@@ -151,8 +131,7 @@ public sealed class CameraPreviewService
                     fpsStart = Stopwatch.GetTimestamp();
                 }
 
-                Cv2.CvtColor(frame, bgra, ColorConversionCodes.BGR2BGRA);
-                onFrame(MatBgraToBitmap(bgra), frame.Cols, frame.Rows, actualFps);
+                onFrame(bmp, w, h, actualFps);
             }
         }
         catch
@@ -205,7 +184,7 @@ public sealed class CameraPreviewService
 
             while (!ct.IsCancellationRequested)
             {
-                if (!cap.TryReadBgra(out byte[] bgra, out int w, out int h, timeoutMs: 500))
+                if (!cap.TryReadBgra(AcquireBitmap, out WriteableBitmap? bmp, out int w, out int h, timeoutMs: 500) || bmp is null)
                     continue;
 
                 frames++;
@@ -217,7 +196,7 @@ public sealed class CameraPreviewService
                     fpsStart = Stopwatch.GetTimestamp();
                 }
 
-                onFrame(BgraBytesToBitmap(bgra, w, h), w, h, actualFps);
+                onFrame(bmp, w, h, actualFps);
             }
         }
         catch
@@ -232,50 +211,5 @@ public sealed class CameraPreviewService
                     cap.Dispose();
             }
         }
-    }
-
-    private WriteableBitmap BgraBytesToBitmap(byte[] bgra, int width, int height)
-    {
-        var bmp = AcquireBitmap(width, height);
-
-        using var fb = bmp.Lock();
-        int rowBytes = width * 4;
-        int dstStride = fb.RowBytes;
-        if (dstStride == rowBytes)
-        {
-            Marshal.Copy(bgra, 0, fb.Address, rowBytes * height);
-        }
-        else
-        {
-            for (int y = 0; y < height; y++)
-                Marshal.Copy(bgra, y * rowBytes, fb.Address + y * dstStride, rowBytes);
-        }
-
-        return bmp;
-    }
-
-    private unsafe WriteableBitmap MatBgraToBitmap(Mat bgra)
-    {
-        var bmp = AcquireBitmap(bgra.Cols, bgra.Rows);
-
-        using var fb = bmp.Lock();
-        long rowBytes = bgra.Cols * 4L;
-        long srcStep = bgra.Step();
-        long dstStride = fb.RowBytes;
-        byte* src = (byte*)bgra.Data;
-        byte* dst = (byte*)fb.Address;
-
-        if (srcStep == rowBytes && dstStride == rowBytes)
-        {
-            long totalBytes = rowBytes * bgra.Rows;
-            Buffer.MemoryCopy(src, dst, totalBytes, totalBytes);
-        }
-        else
-        {
-            for (int y = 0; y < bgra.Rows; y++)
-                Buffer.MemoryCopy(src + y * srcStep, dst + y * dstStride, dstStride, rowBytes);
-        }
-
-        return bmp;
     }
 }

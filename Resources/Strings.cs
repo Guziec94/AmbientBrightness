@@ -106,6 +106,8 @@ public static class Strings
     public static string CameraSettings_Fps => Get(nameof(CameraSettings_Fps));
     public static string CameraSettings_Exposure => Get(nameof(CameraSettings_Exposure));
     public static string CameraSettings_LivePreview => Get(nameof(CameraSettings_LivePreview));
+    public static string CameraSettings_SystemSettingsTooltip => Get(nameof(CameraSettings_SystemSettingsTooltip));
+    public static string CameraSettings_SystemSettingsMissing => Get(nameof(CameraSettings_SystemSettingsMissing));
     public static string CameraSettings_Scanning => Get(nameof(CameraSettings_Scanning));
     public static string CameraSettings_NoModes => Get(nameof(CameraSettings_NoModes));
     public static string CameraSettings_PreviewEmpty => Get(nameof(CameraSettings_PreviewEmpty));

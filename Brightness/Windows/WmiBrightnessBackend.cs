@@ -39,22 +39,18 @@ public sealed class WmiBrightnessBackend : IBrightnessBackend
     {
         try
         {
+            string query = targetKey != null
+                ? $"SELECT * FROM WmiMonitorBrightnessMethods WHERE InstanceName = '{EscapeWql(targetKey)}'"
+                : "SELECT * FROM WmiMonitorBrightnessMethods";
             using var searcher = new ManagementObjectSearcher(
                 new ManagementScope(@"root\WMI"),
-                new ObjectQuery("SELECT * FROM WmiMonitorBrightnessMethods"));
+                new ObjectQuery(query));
 
             int count = 0;
             foreach (ManagementObject obj in searcher.Get())
             {
                 using (obj)
                 {
-                    if (targetKey != null)
-                    {
-                        string instance = obj["InstanceName"]?.ToString() ?? "";
-                        if (!string.Equals(instance, targetKey, StringComparison.Ordinal))
-                            continue;
-                    }
-
                     obj.InvokeMethod("WmiSetBrightness", new object[] { (uint)1, (byte)percent });
                     count++;
                     if (targetKey != null) break;
@@ -71,21 +67,18 @@ public sealed class WmiBrightnessBackend : IBrightnessBackend
         {
             using var searcher = new ManagementObjectSearcher(
                 new ManagementScope(@"root\WMI"),
-                new ObjectQuery("SELECT * FROM WmiMonitorBrightness"));
+                new ObjectQuery($"SELECT CurrentBrightness FROM WmiMonitorBrightness WHERE InstanceName = '{EscapeWql(targetKey)}'"));
 
             foreach (ManagementObject obj in searcher.Get())
             {
                 using (obj)
-                {
-                    string instance = obj["InstanceName"]?.ToString() ?? "";
-                    if (!string.Equals(instance, targetKey, StringComparison.Ordinal))
-                        continue;
-
                     return Convert.ToInt32(obj["CurrentBrightness"]);
-                }
             }
         }
         catch { /* brak WMI lub brak ekranu laptopa */ }
         return null;
     }
+
+    private static string EscapeWql(string value) =>
+        value.Replace("\\", "\\\\").Replace("'", "\\'");
 }

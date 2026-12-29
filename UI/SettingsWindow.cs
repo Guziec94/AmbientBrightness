@@ -311,7 +311,11 @@ public sealed class SettingsWindow : Window
         _tabsMonitors.Padding = new Thickness(0);
         _tabsMonitors.HorizontalAlignment = HorizontalAlignment.Stretch;
         _tabsMonitors.VerticalAlignment = VerticalAlignment.Stretch;
-        _tabsMonitors.SelectionChanged += (_, _) => UpdateReadingLabel();
+        _tabsMonitors.SelectionChanged += (_, _) =>
+        {
+            SyncSelectedTabLuma();
+            UpdateReadingLabel();
+        };
         Grid.SetRow(_tabsMonitors, 1);
         Grid.SetRow(_lblNoMonitors, 1);
         rightColumn.Children.Add(_tabsMonitors);
@@ -558,10 +562,9 @@ public sealed class SettingsWindow : Window
             _loading = prevLoading;
         }
 
-        if (_lastMeasured is { } current)
+        if (_lastMeasured is not null)
         {
-            foreach (var tab in _monitorTabs)
-                tab.Curve.CurrentLuma = current;
+            SyncSelectedTabLuma();
             UpdateReadingLabel();
         }
     }
@@ -709,13 +712,20 @@ public sealed class SettingsWindow : Window
         _lblReading.Text = Strings.Settings_ReadingValue(v, Math.Round(BrightnessMapper.EvaluateCurve(curve.Points, v)));
     }
 
+    private void SyncSelectedTabLuma()
+    {
+        int idx = _tabsMonitors.SelectedIndex;
+        if (idx >= 0 && idx < _monitorTabs.Count)
+            _monitorTabs[idx].Curve.CurrentLuma = _lastMeasured;
+    }
+
     private void OnLightMeasured(double? val)
     {
         if (!IsVisible && _lastMeasured is not null) return;
 
         _lastMeasured = val;
-        foreach (var tab in _monitorTabs)
-            tab.Curve.CurrentLuma = val;
+        if (IsVisible)
+            SyncSelectedTabLuma();
 
         if (val is null)
         {

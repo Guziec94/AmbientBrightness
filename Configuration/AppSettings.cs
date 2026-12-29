@@ -48,9 +48,6 @@ public sealed class AppSettings
     /// <summary>Minimalna zmiana jasności (w p.p.), która uruchamia aktualizację monitora (0–20).</summary>
     public int Hysteresis { get; set; } = 2;
 
-    /// <summary>Stała (manualna) ekspozycja kamery, żeby auto-ekspozycja nie fałszowała pomiaru jasności.</summary>
-    public double ExposureValue { get; set; } = -6;
-
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };
     private static string Dir =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AmbientBrightness");
@@ -98,6 +95,5 @@ public sealed class AppSettings
         MonitorProfiles = d.MonitorProfiles;
         Smoothing = d.Smoothing;
         Hysteresis = d.Hysteresis;
-        ExposureValue = d.ExposureValue;
     }
 }
