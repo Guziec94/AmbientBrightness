@@ -8,7 +8,7 @@ namespace AmbientBrightness.UI;
 
 internal static class TrayIconFactory
 {
-    public static WindowIcon CreateSun(byte r, byte g, byte b)
+    public static WriteableBitmap CreateSunBitmap(byte r, byte g, byte b)
     {
         const int size = 32;
         var bmp = new WriteableBitmap(
@@ -59,10 +59,14 @@ internal static class TrayIconFactory
         using (var fb = bmp.Lock())
             Marshal.Copy(pixels, 0, fb.Address, pixels.Length);
 
-        return new WindowIcon(bmp);
+        return bmp;
     }
+
+    public static WindowIcon CreateSun(byte r, byte g, byte b) => new(CreateSunBitmap(r, g, b));
 
     public static WindowIcon Gold() => CreateSun(255, 215, 0);
     public static WindowIcon Orange() => CreateSun(255, 95, 0);
+    public static WindowIcon Red() => CreateSun(225, 50, 50);
+    public static Bitmap RedBitmap() => CreateSunBitmap(225, 50, 50);
     public static WindowIcon Gray() => CreateSun(150, 150, 150);
 }

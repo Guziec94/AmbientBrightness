@@ -38,7 +38,11 @@ public static class CameraLightSensor
         ActiveChanged?.Invoke(current != 0);
     }
 
-    private const int ColdWarmupFrames = 4; // pierwsze klatki po otwarciu bywają czarne
+    private const int ColdWarmupFrames = 4; // pierwsze klatki po otwarciu bywają czarne lub prześwietlone
+    private const int MaxColdWarmupFrames = 20;
+    private const int MaxColdWarmupMs = 2500;
+    private const double SettleDeltaLuma = 2.0;
+    private const int SettleStableFrames = 2;
 
     internal static readonly object CacheLock = new();
     private static MediaFoundationCapture? _cachedWinCap;
@@ -128,9 +132,8 @@ public static class CameraLightSensor
                     try
                     {
                         long t0 = Stopwatch.GetTimestamp();
-                        int skip = reused ? 0 : ColdWarmupFrames;
                         double luma = 0;
-                        for (int i = 0; i < skip; i++)
+                        if (reused)
                         {
                             if (!cap.TryReadLuma(out luma))
                             {
@@ -138,8 +141,7 @@ public static class CameraLightSensor
                                 return null;
                             }
                         }
-
-                        if (!cap.TryReadLuma(out luma))
+                        else if (!TryReadColdStartLuma(cap.TryReadLuma, t0, out luma))
                         {
                             ClearFailedWinHandle(cap, reused);
                             return null;
@@ -218,9 +220,8 @@ public static class CameraLightSensor
                     try
                     {
                         long t0 = Stopwatch.GetTimestamp();
-                        int skip = reused ? 0 : ColdWarmupFrames;
                         double luma = 0;
-                        for (int i = 0; i < skip; i++)
+                        if (reused)
                         {
                             if (!cap.TryReadLuma(out luma))
                             {
@@ -228,8 +229,7 @@ public static class CameraLightSensor
                                 return null;
                             }
                         }
-
-                        if (!cap.TryReadLuma(out luma))
+                        else if (!TryReadColdStartLuma((out double v) => cap.TryReadLuma(out v), t0, out luma))
                         {
                             ClearFailedLinuxHandle(cap, reused);
                             return null;
@@ -274,6 +274,52 @@ public static class CameraLightSensor
             Interlocked.Decrement(ref _activeOps);
             NotifyActiveChanged();
         }
+    }
+
+    private delegate bool TryReadLumaFn(out double luma);
+
+    // Na zimnym starcie auto-ekspozycja (szczególnie przy 10 FPS) potrzebuje zwykle więcej niż 4 klatki,
+    // żeby zbiec z prześwietlonego obrazu startowego. Czytamy do ustabilizowania kolejnych klatek
+    // albo do limitu klatek/czasu.
+    private static bool TryReadColdStartLuma(TryReadLumaFn readFrame, long startTimestamp, out double luma)
+    {
+        luma = 0;
+        for (int i = 0; i < ColdWarmupFrames; i++)
+        {
+            if (!readFrame(out luma))
+                return false;
+        }
+
+        if (!readFrame(out double prev))
+            return false;
+
+        int stable = 0;
+        for (int i = ColdWarmupFrames + 1; i < MaxColdWarmupFrames; i++)
+        {
+            if (Stopwatch.GetElapsedTime(startTimestamp).TotalMilliseconds >= MaxColdWarmupMs)
+                break;
+
+            if (!readFrame(out double cur))
+                return false;
+
+            if (Math.Abs(cur - prev) <= SettleDeltaLuma)
+            {
+                if (++stable >= SettleStableFrames)
+                {
+                    luma = cur;
+                    return true;
+                }
+            }
+            else
+            {
+                stable = 0;
+            }
+
+            prev = cur;
+        }
+
+        luma = prev;
+        return true;
     }
 
     private static void ClearFailedWinHandle(MediaFoundationCapture cap, bool reused)

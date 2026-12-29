@@ -21,11 +21,12 @@ public sealed class TrayApp : IDisposable
     private readonly NativeMenuItem _aboutItem;
     private readonly NativeMenuItem _exitItem;
     private readonly AmbientLightService _lightService;
-    private enum TrayIconState { Gold, Orange, Gray }
+    private enum TrayIconState { Gold, Orange, Red, Gray }
 
     private readonly WindowIcon _icon = TrayIconFactory.Gold();
     private readonly WindowIcon _iconOrange = TrayIconFactory.Orange();
-    private readonly WindowIcon _iconBusy = TrayIconFactory.Gray();
+    private readonly WindowIcon _iconRed = TrayIconFactory.Red();
+    private readonly WindowIcon _iconGray = TrayIconFactory.Gray();
 
     private int _lastCameraIndex;
     private string _lastCameraName = "";
@@ -70,7 +71,7 @@ public sealed class TrayApp : IDisposable
             _lightService?.Wake();
         };
 
-        _busyItem = new NativeMenuItem(Strings.Tray_CameraBusyDetails) { IsVisible = false };
+        _busyItem = new NativeMenuItem(Strings.Tray_CameraBusyDetails) { IsVisible = false, Icon = TrayIconFactory.RedBitmap() };
         _busyItem.Click += async (_, _) => await ShowCameraUnavailableDialogAsync();
 
         _applyNowItem = new NativeMenuItem(Strings.Tray_ApplyNow)
@@ -89,8 +90,8 @@ public sealed class TrayApp : IDisposable
         _exitItem.Click += async (_, _) => await ExitAsync();
 
         var menu = new NativeMenu();
-        menu.Add(_autoItem);
         menu.Add(_busyItem);
+        menu.Add(_autoItem);
         menu.Add(_applyNowItem);
         menu.Add(_settingsItem);
         menu.Add(_aboutItem);
@@ -100,7 +101,7 @@ public sealed class TrayApp : IDisposable
         _iconState = _s.Enabled ? TrayIconState.Gold : TrayIconState.Gray;
         _tray = new TrayIcon
         {
-            Icon = _iconState == TrayIconState.Gray ? _iconBusy : _icon,
+            Icon = _iconState == TrayIconState.Gray ? _iconGray : _icon,
             ToolTipText = Strings.Tray_Starting,
             Menu = menu,
             IsVisible = true,
@@ -479,13 +480,14 @@ public sealed class TrayApp : IDisposable
     {
         TrayIconState next = _manualApplying
             ? TrayIconState.Orange
-            : (!_s.Enabled || _isBusyIcon ? TrayIconState.Gray : TrayIconState.Gold);
+            : (!_s.Enabled ? TrayIconState.Gray : (_isBusyIcon ? TrayIconState.Red : TrayIconState.Gold));
         if (_iconState == next) return;
         _iconState = next;
         _tray.Icon = next switch
         {
             TrayIconState.Orange => _iconOrange,
-            TrayIconState.Gray => _iconBusy,
+            TrayIconState.Red => _iconRed,
+            TrayIconState.Gray => _iconGray,
             _ => _icon,
         };
     }
